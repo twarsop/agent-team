@@ -1,0 +1,60 @@
+# agent-team: provider-neutral team definition.
+# A target repo can override any of this in .agent-team/config.toml.
+
+[settings]
+max_parallel = 4        # most implementers running at once
+max_fix_rounds = 3      # fix rounds per unit before giving up on it
+max_final_reviews = 2   # final reviews before reporting what's unresolved
+test_command = ""       # e.g. "npm test" or "pytest -q"; empty = workers find it
+
+# Tiers map abstract capability to concrete models per provider.
+# An empty codex_model leaves the choice to Codex (agents.default_subagent_model
+# or the session model). Set it in .agent-team/config.toml if you want to pin one.
+[tiers.high]
+claude_model = "opus"
+codex_model = ""
+effort = "high"
+
+[tiers.standard]
+claude_model = "sonnet"
+codex_model = ""
+effort = "medium"
+
+# Roles. The governor is the session you talk to; the others are workers.
+# claude_tools omits Agent for every worker, so only the governor can delegate.
+
+[roles.governor]
+name = "governor"
+description = "Lead agent: plans work into waves, sizes the team, delegates, runs the review/fix loop and reports back."
+prompt = "roles/governor.md"
+tier = "high"
+main_session = true
+
+[roles.implementer]
+name = "implementer"
+description = "Implements one well-scoped unit of work from a governor brief and reports files changed."
+prompt = "roles/implementer.md"
+tier = "standard"
+claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
+isolation = "worktree"
+
+[roles.tester]
+name = "tester"
+description = "Writes and runs tests for one unit of work and reports results."
+prompt = "roles/tester.md"
+tier = "standard"
+claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
+
+[roles.unit_reviewer]
+name = "unit-reviewer"
+description = "Read-only reviewer for one unit's diff. Returns VERDICT PASS or FAIL with ranked findings."
+prompt = "roles/unit-reviewer.md"
+tier = "standard"
+claude_tools = ["Read", "Grep", "Glob", "Bash"]
+
+[roles.final_reviewer]
+name = "final-reviewer"
+description = "Read-only reviewer of the full combined diff with fresh context. Returns VERDICT PASS or FAIL."
+prompt = "roles/final-reviewer.md"
+tier = "high"
+claude_tools = ["Read", "Grep", "Glob", "Bash"]
