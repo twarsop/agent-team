@@ -4,20 +4,39 @@ A reusable "governor and workers" agent team for development work. It installs i
 
 You talk only to the governor. It plans the work into waves, decides how many agents to use, delegates to implementers, testers and reviewers, runs a review/fix loop with round limits, and reports back what was done, what wasn't, and why.
 
+```mermaid
+flowchart TD
+    you(["<b>You</b>"])
+    gov["<b>Governor</b><br/>high tier<br/>plans waves · sizes the team"]
+
+    subgraph wave["Each wave · units run in parallel"]
+        direction LR
+        impl["<b>Implementers ×N</b><br/>standard tier<br/>one per unit"]
+        test["<b>Testers ×N</b><br/>standard tier"]
+        urev["<b>Unit reviewers ×N</b><br/>standard tier · read-only"]
+        impl --> test --> urev
+    end
+
+    final["<b>Final reviewer</b><br/>high tier · read-only<br/>fresh context · full diff"]
+    report[["<b>Report to you</b><br/>done · not done and why · decisions needed"]]
+
+    you <-->|task| gov
+    gov -->|briefs| wave
+    wave -.->|"FAIL → fix wave<br/>≤ max_fix_rounds per unit"| gov
+    wave -->|all units pass| final
+    final -.->|"FAIL → fix round<br/>≤ max_final_reviews"| gov
+    final -->|PASS or limits reached| report
+
+    classDef high fill:#EEEDFE,stroke:#534AB7,stroke-width:1.5px,color:#26215C
+    classDef std fill:#E1F5EE,stroke:#0F6E56,stroke-width:1.5px,color:#04342C
+    classDef neutral fill:#F1EFE8,stroke:#5F5E5A,stroke-width:1.5px,color:#2C2C2A
+    class gov,final high
+    class impl,test,urev std
+    class you,report neutral
+    style wave fill:transparent,stroke:#888780,stroke-dasharray:6 4
 ```
-You ⇄ Governor (high tier)
-        │  plans waves, sizes the team
-        ▼
-   ┌─ each wave ───────────────────────────────────────────────┐
-   │  Implementers ×N → Testers ×N → Unit reviewers ×N        │
-   └──────────────────────────────┬────────────────────────────┘
-        FAIL → fix wave (≤ max_fix_rounds per unit)  ↺
-        all pass ▼
-   Final reviewer (high tier, fresh context, full diff)
-        FAIL → fix round (≤ max_final_reviews)  ↺
-        PASS or limits reached ▼
-   Report: done / not done and why / decisions needed
-```
+
+<sub>Purple is the high tier (Opus by default), green is the standard tier (Sonnet by default), and dashed arrows are the fix loops.</sub>
 
 ## Layout
 
