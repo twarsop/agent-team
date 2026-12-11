@@ -88,7 +88,7 @@ class PlannerInstallTests(unittest.TestCase):
             check = subprocess.run([sys.executable, str(installed), str(repo / ".agent-team/example-plan.md"), "--ready"],
                                    capture_output=True, text=True)
             self.assertEqual(check.returncode, 0, check.stdout)
-            self.assertIn("Working from a plan", (repo / ".claude/agents/governor.md").read_text())
+            self.assertIn("Get a valid plan", (repo / ".claude/agents/governor.md").read_text())
             self.assertIn("agent-team-plan", (repo / "AGENTS.md").read_text())
 
 

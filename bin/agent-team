@@ -96,13 +96,14 @@ def agents_md_block(support_dir):
     return f"""{BLOCK_START}
 ## Agent team (governor mode)
 
-When the user asks you to "run the agent team", "use governor mode" or to take on a large
-piece of development work with the team, act as the governor: read
-`{support_dir}/governor.codex.md` and follow it. In governor mode you delegate to the
-agent-team custom agents rather than doing the work yourself. If the user gives you a plan
-file, follow the "Working from a plan" section.
+Work goes through two steps:
 
-To create a plan for the team, use the `agent-team-plan` skill.
+1. **Plan:** to plan work for the team, use the `agent-team-plan` skill. It writes a plan
+   to `.agent-team/plans/<name>.md`.
+2. **Execute:** when the user asks you to "run the agent team" or "use governor mode" on a
+   plan, act as the governor: read `{support_dir}/governor.codex.md` and follow it. The
+   governor needs a plan; it doesn't plan the work itself. In governor mode you delegate to
+   the agent-team custom agents rather than doing the work yourself.
 {BLOCK_END}"""
 
 
@@ -421,10 +422,11 @@ def install(target, mode, providers, default_governor=False, force=False, dry_ru
     if mode == "repo" and (Path.home() / LOCK).exists():
         print("  Note: there's also a global install. Claude Code prefers these repo-level copies here.")
     if "claude" in providers:
-        print("  Claude Code: claude --agent governor" + (" (now the default)" if set_agent else ""))
+        print("  Claude Code: plan with /agent-team-plan, then run: claude --agent governor"
+              + (" (now the default)" if set_agent else ""))
     if "codex" in providers:
-        print('  Codex:       ask "run the agent team: <task>"')
-    print("  Planner:     use the agent-team-plan skill; plans go in <repo>/.agent-team/plans/")
+        print('  Codex:       plan with $agent-team-plan, then ask "run the agent team on plan <path>"')
+    print("  Plans go in <repo>/.agent-team/plans/; the governor requires one.")
     if mode == "global":
         print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
         print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")

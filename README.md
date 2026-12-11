@@ -5,9 +5,9 @@ A reusable "planner, governor and workers" agent team for development work. It w
 Work happens in two stages:
 
 1. **Plan:** a sequence of planner skills turns a request into a validated plan, with acceptance criteria, units of work and the verification steps that define "done".
-2. **Execute:** you hand the plan to the governor. It runs the units in waves, delegates to implementers, testers and reviewers, loops on failures up to set limits, and reports back what was done, what wasn't, and why.
+2. **Execute:** you give the plan to the governor. It runs the units in waves, delegates to implementers, testers and reviewers, loops on failures up to set limits, and reports back what was done, what wasn't, and why.
 
-Planning is optional. Without a plan, the governor plans the work itself.
+Every run starts with a plan. The governor requires one and doesn't plan the work itself, so what gets built, and how it's verified, is fixed before any agent writes code.
 
 ## Install once
 
@@ -34,7 +34,7 @@ Options: `--providers claude` or `--providers codex` to install for one tool onl
 
 ## 1. Plan
 
-The `agent-team-plan` skill runs five step skills in order and writes a plan to `.agent-team/plans/<slug>.md`. The governor then carries out that plan instead of planning the work itself.
+The `agent-team-plan` skill runs five step skills in order and writes a plan to `.agent-team/plans/<slug>.md`. That plan is the governor's required input.
 
 ```mermaid
 flowchart LR
@@ -76,7 +76,7 @@ See `planner/plan-format.md` for the full format and rules, and `planner/example
 
 ## 2. Execute
 
-You talk only to the governor. It decides how many agents to use in each wave, briefs them, runs the review/fix loop and reports back.
+You talk only to the governor and give it a plan. It validates the plan, decides how many agents to use in each wave, briefs them from the plan, runs the review/fix loop and reports against the plan's acceptance criteria. Without a valid plan it stops and points you to the planner.
 
 ```mermaid
 flowchart TD
@@ -92,9 +92,9 @@ flowchart TD
     end
 
     final["<b>Final reviewer</b><br/>high tier · read-only<br/>fresh context · full diff"]
-    report[["<b>Report to you</b><br/>done · not done and why · decisions needed"]]
+    report[["<b>Report to you</b><br/>criteria met or not · not done and why<br/>decisions needed"]]
 
-    you <-->|"plan or task"| gov
+    you <-->|"plan (required)"| gov
     gov -->|briefs| wave
     wave -.->|"FAIL → fix wave<br/>≤ max_fix_rounds per unit"| gov
     wave -->|all units pass| final
@@ -114,8 +114,8 @@ flowchart TD
 
 **Run it**
 
-- **Claude Code:** `claude --agent governor`, then "Execute the plan at `.agent-team/plans/<slug>.md`", or just describe the work. With `--default-governor`, a plain `claude` is enough.
-- **Codex:** "Run the agent team on the plan at `.agent-team/plans/<slug>.md`", or "run the agent team: <task>". Codex only spawns subagents when asked, so this phrase (or "governor mode") is what starts it.
+- **Claude Code:** `claude --agent governor`, then "Execute the plan at `.agent-team/plans/<slug>.md`". With `--default-governor`, a plain `claude` is enough.
+- **Codex:** "Run the agent team on the plan at `.agent-team/plans/<slug>.md`". Codex only spawns subagents when asked, so this phrase (or "governor mode") is what starts it.
 
 ## Layout
 
