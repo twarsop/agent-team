@@ -1,13 +1,64 @@
 # agent-team
 
-A reusable "governor and workers" agent team for development work. It installs into any repository for **Claude Code** and **OpenAI Codex**.
+A reusable "planner, governor and workers" agent team for development work. It installs into any repository for **Claude Code** and **OpenAI Codex**.
 
-You talk only to the governor. It plans the work into waves, decides how many agents to use, delegates to implementers, testers and reviewers, runs a review/fix loop with round limits, and reports back what was done, what wasn't, and why.
+Work happens in two stages:
+
+1. **Plan:** a sequence of planner skills turns a request into a validated plan, with acceptance criteria, units of work and the verification steps that define "done".
+2. **Execute:** you hand the plan to the governor. It runs the units in waves, delegates to implementers, testers and reviewers, loops on failures up to set limits, and reports back what was done, what wasn't, and why.
+
+Planning is optional. Without a plan, the governor plans the work itself.
+
+## 1. Plan
+
+The `agent-team-plan` skill runs five step skills in order and writes a plan to `.agent-team/plans/<slug>.md`. The governor then carries out that plan instead of planning the work itself.
+
+```mermaid
+flowchart LR
+    scope["<b>plan-scope</b><br/>goal · out of scope<br/>acceptance criteria"]
+    recon["<b>plan-recon</b><br/>commands · conventions<br/>baseline"]
+    decomp["<b>plan-decompose</b><br/>units · waves<br/>ownership · briefs"]
+    verify["<b>plan-verify</b><br/>run · test · check · e2e<br/>tagged to criteria"]
+    assemble["<b>plan-assemble</b><br/>validate · fix<br/>mark ready"]
+    plan[["<b>plan.md</b>"]]
+    gov(["<b>Governor</b>"])
+
+    scope --> recon --> decomp --> verify --> assemble --> plan --> gov
+    assemble -.->|errors go back to the owning step| decomp
+
+    classDef step fill:#EEEDFE,stroke:#534AB7,stroke-width:1.5px,color:#26215C
+    classDef out fill:#F1EFE8,stroke:#5F5E5A,stroke-width:1.5px,color:#2C2C2A
+    class scope,recon,decomp,verify,assemble step
+    class plan,gov out
+```
+
+**Verification is the core of the plan.** Each unit carries typed verification items tagged to acceptance criteria:
+
+| Item | Used by | Example |
+|---|---|---|
+| `run` | tester, reviewers | ``run: `npm test -- reset-tokens` → all tests pass`` |
+| `test` | tester | `test: [AC-3] a token used twice returns null the second time` |
+| `check` | reviewers | `check: [AC-3] only the token hash is stored` |
+| `e2e` | final reviewer | `e2e: [AC-1, AC-4] request reset, follow link, set password, log in` |
+
+A unit passes only when all of its `run` items succeed and its reviewer passes it. The validator makes sure every acceptance criterion is covered by a unit and checked by at least one item.
+
+**Create a plan**
+
+- **Claude Code:** ask it to "plan this for the agent team: …", or use `/agent-team-plan`.
+- **Codex:** use `$agent-team-plan`.
+- **Check any plan,** including one written by hand: `agent-team validate-plan <plan.md> [--ready]`, or `python3 .agent-team/validate_plan.py <plan.md>` inside a target repo.
+
+See `planner/plan-format.md` for the full format and rules, and `planner/example-plan.md` for a complete example.
+
+## 2. Execute
+
+You talk only to the governor. It decides how many agents to use in each wave, briefs them, runs the review/fix loop and reports back.
 
 ```mermaid
 flowchart TD
     you(["<b>You</b>"])
-    gov["<b>Governor</b><br/>high tier<br/>plans waves · sizes the team"]
+    gov["<b>Governor</b><br/>high tier<br/>runs waves · sizes the team"]
 
     subgraph wave["Each wave · units run in parallel"]
         direction LR
@@ -20,7 +71,7 @@ flowchart TD
     final["<b>Final reviewer</b><br/>high tier · read-only<br/>fresh context · full diff"]
     report[["<b>Report to you</b><br/>done · not done and why · decisions needed"]]
 
-    you <-->|task| gov
+    you <-->|"plan or task"| gov
     gov -->|briefs| wave
     wave -.->|"FAIL → fix wave<br/>≤ max_fix_rounds per unit"| gov
     wave -->|all units pass| final
@@ -37,6 +88,11 @@ flowchart TD
 ```
 
 <sub>Purple is the high tier (Opus by default), green is the standard tier (Sonnet by default), and dashed arrows are the fix loops.</sub>
+
+**Run it**
+
+- **Claude Code:** `claude --agent governor`, then "Execute the plan at `.agent-team/plans/<slug>.md`", or just describe the work. With `--default-governor`, a plain `claude` is enough.
+- **Codex:** "Run the agent team on the plan at `.agent-team/plans/<slug>.md`", or "run the agent team: <task>". Codex only spawns subagents when asked, so this phrase (or "governor mode") is what starts it.
 
 ## Layout
 
@@ -71,53 +127,6 @@ This writes:
 - `.agent-team/lock.json`: what was generated, so updates and uninstalls are safe
 
 Commit these files so everyone working on the repo gets the team.
-
-## Use it
-
-- **Claude Code:** `claude --agent governor`, then describe the work. With `--default-governor`, a plain `claude` is enough.
-- **Codex:** `run the agent team: <task>`. Codex spawns subagents only when asked, so this phrase (or "governor mode") is what starts it.
-
-## Planner
-
-Planning is a separate step that comes before the team runs. The `agent-team-plan` skill runs five step skills in order and writes a plan to `.agent-team/plans/<slug>.md`. The governor then carries out that plan instead of planning the work itself.
-
-```mermaid
-flowchart LR
-    scope["<b>plan-scope</b><br/>goal · out of scope<br/>acceptance criteria"]
-    recon["<b>plan-recon</b><br/>commands · conventions<br/>baseline"]
-    decomp["<b>plan-decompose</b><br/>units · waves<br/>ownership · briefs"]
-    verify["<b>plan-verify</b><br/>run · test · check · e2e<br/>tagged to criteria"]
-    assemble["<b>plan-assemble</b><br/>validate · fix<br/>mark ready"]
-    plan[["<b>plan.md</b>"]]
-    gov(["<b>Governor</b>"])
-
-    scope --> recon --> decomp --> verify --> assemble --> plan --> gov
-    assemble -.->|errors go back to the owning step| decomp
-
-    classDef step fill:#EEEDFE,stroke:#534AB7,stroke-width:1.5px,color:#26215C
-    classDef out fill:#F1EFE8,stroke:#5F5E5A,stroke-width:1.5px,color:#2C2C2A
-    class scope,recon,decomp,verify,assemble step
-    class plan,gov out
-```
-
-**Verification is the core of the plan.** Each unit carries typed verification items tagged to acceptance criteria:
-
-| Item | Used by | Example |
-|---|---|---|
-| `run` | tester, reviewers | ``run: `npm test -- reset-tokens` → all tests pass`` |
-| `test` | tester | `test: [AC-3] a token used twice returns null the second time` |
-| `check` | reviewers | `check: [AC-3] only the token hash is stored` |
-| `e2e` | final reviewer | `e2e: [AC-1, AC-4] request reset, follow link, set password, log in` |
-
-A unit passes only when all of its `run` items succeed and its reviewer passes it. The validator makes sure every acceptance criterion is covered by a unit and checked by at least one item.
-
-**Usage**
-
-- **Claude Code:** ask it to "plan this for the agent team: …" (or use `/agent-team-plan`). Then run `claude --agent governor` and say "Execute the plan at `.agent-team/plans/<slug>.md`".
-- **Codex:** use `$agent-team-plan`, then say "Run the agent team on the plan at `.agent-team/plans/<slug>.md`".
-- **Check any plan,** including one written by hand: `agent-team validate-plan <plan.md> [--ready]`, or `python3 .agent-team/validate_plan.py <plan.md>` inside a target repo.
-
-See `planner/plan-format.md` for the full format and rules, and `planner/example-plan.md` for a complete example.
 
 ## Customise per repo
 
