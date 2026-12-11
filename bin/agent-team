@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""agent-team: install the governor/worker agent pattern into a repository.
+"""agent-team: a planner, governor and worker agent team for Claude Code and Codex.
 
 Usage:
-  agent-team install <target> [--providers claude,codex] [--default-governor] [--force] [--dry-run]
-  agent-team uninstall <target> [--dry-run]
-  agent-team status <target>
+  agent-team install --global [--providers claude,codex] [--default-governor] [--force] [--dry-run]
+  agent-team install <repo>   [--providers claude,codex] [--default-governor] [--force] [--dry-run]
+  agent-team update                 pull the latest agent-team and rebuild the global install
+  agent-team rebuild                rebuild the global install from this checkout
+  agent-team uninstall (--global | <repo>) [--dry-run]
+  agent-team status (--global | <repo>)
   agent-team validate-plan <plan.md> [--ready]
+
+The global install (recommended) puts one copy in your home folders, so every
+repository uses the same version. Per-repo installs are optional, for teams that
+want the agents committed alongside a project.
 
 Needs Python 3.11+ (standard library only).
 """
 import argparse
 import hashlib
 import json
+import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,6 +38,17 @@ PROVIDERS = ("claude", "codex")
 STATE_DIR = ".agent-team"
 LOCK = f"{STATE_DIR}/lock.json"
 LOCAL_CONFIG = f"{STATE_DIR}/config.toml"
+HOOK_MARK = "# agent-team: rebuild the global install after git pull"
+
+# Where things go, relative to the target (a repo, or your home folder for --global).
+LAYOUT = {
+    "repo": {"agents_md": "AGENTS.md"},
+    "global": {"agents_md": ".codex/AGENTS.md"},
+}
+TOOL_DIRS = {
+    "claude": {"agents": ".claude/agents", "skills": ".claude/skills"},
+    "codex": {"agents": ".codex/agents", "skills": ".agents/skills"},
+}
 
 DELEGATION = {
     "claude": (
@@ -53,20 +73,10 @@ MERGE = {
         "waves to see what changed"
     ),
 }
-AGENTS_MD_BLOCK = f"""{BLOCK_START}
-## Agent team (governor mode)
 
-When the user asks you to "run the agent team", "use governor mode" or to take on a large
-piece of development work with the team, act as the governor: read
-`{STATE_DIR}/governor.codex.md` and follow it. In governor mode you delegate to the custom
-agents in `.codex/agents/` rather than doing the work yourself. If the user gives you a
-plan file, follow the "Working from a plan" section.
-
-To create a plan for the team, use the `agent-team-plan` skill.
-{BLOCK_END}"""
-
-LOCAL_CONFIG_TEMPLATE = """# agent-team overrides for this repository. Anything in agent-team's
-# team.toml can be overridden here. Re-run `agent-team install` after editing.
+LOCAL_CONFIG_TEMPLATE = """# agent-team overrides. Re-run the install after editing.
+# In a repository, the governor also reads [settings] from this file each time it starts,
+# so a globally installed team picks up per-repo settings without reinstalling.
 
 [settings]
 # max_parallel = 4
@@ -80,6 +90,20 @@ LOCAL_CONFIG_TEMPLATE = """# agent-team overrides for this repository. Anything 
 # [tiers.standard]
 # codex_model = ""
 """
+
+
+def agents_md_block(support_dir):
+    return f"""{BLOCK_START}
+## Agent team (governor mode)
+
+When the user asks you to "run the agent team", "use governor mode" or to take on a large
+piece of development work with the team, act as the governor: read
+`{support_dir}/governor.codex.md` and follow it. In governor mode you delegate to the
+agent-team custom agents rather than doing the work yourself. If the user gives you a plan
+file, follow the "Working from a plan" section.
+
+To create a plan for the team, use the `agent-team-plan` skill.
+{BLOCK_END}"""
 
 
 # ---------- config ----------
@@ -113,8 +137,16 @@ def agent_name(rc, provider):
 
 # ---------- rendering ----------
 
-def render(text, cfg, provider):
-    s = cfg["settings"]
+class Ctx:
+    def __init__(self, target, mode, cfg, providers):
+        self.target, self.mode, self.cfg, self.providers = target, mode, cfg, providers
+        # Prompts refer to support files by this path. In a repo it's relative to the
+        # repo root; for a global install it's absolute so it works from any repo.
+        self.support_dir = STATE_DIR if mode == "repo" else str(target / STATE_DIR)
+
+
+def render(text, ctx, provider):
+    s = ctx.cfg["settings"]
     tc = (s.get("test_command") or "").strip()
     vals = {
         "max_parallel": str(s["max_parallel"]),
@@ -123,8 +155,9 @@ def render(text, cfg, provider):
         "test_command_line": f"the test command `{tc}`" if tc else "the project's test command",
         "delegation_note": DELEGATION[provider],
         "merge_note": MERGE[provider],
+        "support_dir": ctx.support_dir,
     }
-    for role, rc in cfg["roles"].items():
+    for role, rc in ctx.cfg["roles"].items():
         vals[f"name.{role}"] = agent_name(rc, provider)
 
     def sub(m):
@@ -136,16 +169,22 @@ def render(text, cfg, provider):
     return re.sub(r"\{\{\s*([\w.]+)\s*\}\}", sub, text)
 
 
-def role_body(role, cfg, provider):
-    rc = cfg["roles"][role]
-    return render((ROOT / rc["prompt"]).read_text(), cfg, provider)
+def role_body(role, ctx, provider):
+    rc = ctx.cfg["roles"][role]
+    return render((ROOT / rc["prompt"]).read_text(), ctx, provider)
 
 
 def effort_for(rc, cfg):
     return rc.get("effort") or cfg["tiers"][rc["tier"]].get("effort", "")
 
 
-def claude_agent(role, cfg):
+def header(kind="md"):
+    note = f"{MARK} {VERSION}. Edit the agent-team source or {LOCAL_CONFIG}, not this file."
+    return f"<!-- {note} -->" if kind == "md" else f"# {note}"
+
+
+def claude_agent(role, ctx):
+    cfg = ctx.cfg
     rc = cfg["roles"][role]
     tier = cfg["tiers"][rc["tier"]]
     fm = ["---", f"name: {rc['name']}", f"description: {json.dumps(rc['description'])}"]
@@ -158,8 +197,7 @@ def claude_agent(role, cfg):
     if rc.get("isolation"):
         fm.append(f"isolation: {rc['isolation']}")
     fm.append("---")
-    header = f"<!-- {MARK} {VERSION}. Edit the agent-team source or {LOCAL_CONFIG}, not this file. -->"
-    return "\n".join(fm) + "\n" + header + "\n\n" + role_body(role, cfg, "claude")
+    return "\n".join(fm) + "\n" + header() + "\n\n" + role_body(role, ctx, "claude")
 
 
 def toml_str(s):
@@ -167,11 +205,12 @@ def toml_str(s):
     return json.dumps(s)
 
 
-def codex_agent(role, cfg):
+def codex_agent(role, ctx):
+    cfg = ctx.cfg
     rc = cfg["roles"][role]
     tier = cfg["tiers"][rc["tier"]]
     lines = [
-        f"# {MARK} {VERSION}. Edit the agent-team source or {LOCAL_CONFIG}, not this file.",
+        header("hash"),
         f"name = {toml_str(agent_name(rc, 'codex'))}",
         f"description = {toml_str(rc['description'])}",
     ]
@@ -179,46 +218,42 @@ def codex_agent(role, cfg):
         lines.append(f"model = {toml_str(tier['codex_model'])}")
     if effort_for(rc, cfg):
         lines.append(f"model_reasoning_effort = {toml_str(effort_for(rc, cfg))}")
-    lines.append(f"developer_instructions = {toml_str(role_body(role, cfg, 'codex'))}")
+    lines.append(f"developer_instructions = {toml_str(role_body(role, ctx, 'codex'))}")
     return "\n".join(lines) + "\n"
-
-
-def planned_files(cfg, providers):
-    """Map of relative path -> content for every file agent-team owns."""
-    files = {}
-    for role, rc in cfg["roles"].items():
-        if "claude" in providers:
-            files[f".claude/agents/{rc['name']}.md"] = claude_agent(role, cfg)
-        if "codex" in providers and not rc.get("main_session"):
-            files[f".codex/agents/{agent_name(rc, 'codex')}.toml"] = codex_agent(role, cfg)
-    if "codex" in providers:
-        gov = next(r for r, rc in cfg["roles"].items() if rc.get("main_session"))
-        files[f"{STATE_DIR}/governor.codex.md"] = (
-            f"<!-- {MARK} {VERSION}. Edit the agent-team source or {LOCAL_CONFIG}, not this file. -->\n\n"
-            + role_body(gov, cfg, "codex")
-        )
-
-    # Planner: provider-neutral support files plus skills for each provider.
-    md_header = f"<!-- {MARK} {VERSION}. Edit the agent-team source, not this file. -->\n\n"
-    files[f"{STATE_DIR}/plan-format.md"] = md_header + (ROOT / "planner/plan-format.md").read_text()
-    files[f"{STATE_DIR}/example-plan.md"] = md_header + (ROOT / "planner/example-plan.md").read_text()
-    validator = (ROOT / "planner/validate_plan.py").read_text()
-    shebang, rest = validator.split("\n", 1)
-    files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n# {MARK} {VERSION}. Edit the agent-team source, not this file.\n{rest}"
-    skill_dirs = {"claude": ".claude/skills", "codex": ".agents/skills"}
-    for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
-        content = skill_with_header((skill / "SKILL.md").read_text())
-        for provider in providers:
-            files[f"{skill_dirs[provider]}/{skill.name}/SKILL.md"] = content
-    return files
 
 
 def skill_with_header(text):
     """Put the generated marker after the frontmatter, which must stay first."""
     if text.startswith("---\n"):
         end = text.index("\n---\n", 4) + 5
-        return text[:end] + f"<!-- {MARK} {VERSION}. Edit the agent-team source, not this file. -->\n" + text[end:]
-    return f"<!-- {MARK} {VERSION}. Edit the agent-team source, not this file. -->\n" + text
+        return text[:end] + header() + "\n" + text[end:]
+    return header() + "\n" + text
+
+
+def planned_files(ctx):
+    """Map of path (relative to target) -> content for every file agent-team owns."""
+    cfg, providers = ctx.cfg, ctx.providers
+    files = {}
+    for role, rc in cfg["roles"].items():
+        if "claude" in providers:
+            files[f"{TOOL_DIRS['claude']['agents']}/{rc['name']}.md"] = claude_agent(role, ctx)
+        if "codex" in providers and not rc.get("main_session"):
+            files[f"{TOOL_DIRS['codex']['agents']}/{agent_name(rc, 'codex')}.toml"] = codex_agent(role, ctx)
+    if "codex" in providers:
+        gov = next(r for r, rc in cfg["roles"].items() if rc.get("main_session"))
+        files[f"{STATE_DIR}/governor.codex.md"] = header() + "\n\n" + role_body(gov, ctx, "codex")
+
+    # Planner: provider-neutral support files plus skills for each provider.
+    files[f"{STATE_DIR}/plan-format.md"] = header() + "\n\n" + (ROOT / "planner/plan-format.md").read_text()
+    files[f"{STATE_DIR}/example-plan.md"] = header() + "\n\n" + (ROOT / "planner/example-plan.md").read_text()
+    shebang, rest = (ROOT / "planner/validate_plan.py").read_text().split("\n", 1)
+    files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n{header('hash')}\n{rest}"
+    for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
+        raw = (skill / "SKILL.md").read_text()
+        for provider in providers:
+            content = skill_with_header(render(raw, ctx, provider))
+            files[f"{TOOL_DIRS[provider]['skills']}/{skill.name}/SKILL.md"] = content
+    return files
 
 
 # ---------- helpers ----------
@@ -256,39 +291,56 @@ class Plan:
         self.dry = dry
         self.actions = []
 
-    def write(self, path: Path, content: str, label):
+    def write(self, path: Path, content: str, label, mode=None):
         self.actions.append(f"{label:8} {path}")
         if not self.dry:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content)
+            if mode:
+                path.chmod(mode)
 
     def delete(self, path: Path):
         self.actions.append(f"{'remove':8} {path}")
         if not self.dry and path.exists():
             path.unlink()
+            prune_empty(path.parent)
 
     def show(self, target):
         for a in self.actions:
             print(a.replace(str(target) + "/", ""))
 
 
-# ---------- commands ----------
+def prune_empty(d: Path):
+    """Remove empty skill folders left behind after deleting a SKILL.md."""
+    if d.name and d.parent.name == "skills" and d.is_dir() and not any(d.iterdir()):
+        d.rmdir()
 
-def cmd_install(args):
+
+def resolve_target(args):
+    if getattr(args, "global_", False):
+        if args.target:
+            sys.exit("give either --global or a repository path, not both")
+        return Path.home(), "global"
+    if not args.target:
+        sys.exit("give --global (recommended) or a repository path")
     target = Path(args.target).resolve()
     if not target.is_dir():
         sys.exit(f"{target} is not a directory")
-    providers = [p.strip() for p in args.providers.split(",") if p.strip()]
-    bad = [p for p in providers if p not in PROVIDERS]
-    if bad or not providers:
-        sys.exit(f"--providers must be a comma-separated subset of {', '.join(PROVIDERS)}")
+    if target == Path.home().resolve():
+        sys.exit("that's your home folder: use --global for a user-wide install")
+    return target, "repo"
 
+
+# ---------- install ----------
+
+def install(target, mode, providers, default_governor=False, force=False, dry_run=False, quiet=False):
     cfg = load_config(target)
+    ctx = Ctx(target, mode, cfg, providers)
     lock = read_lock(target)
-    files = planned_files(cfg, providers)
-    plan = Plan(args.dry_run)
+    files = planned_files(ctx)
+    plan = Plan(dry_run)
 
-    # Safety: never overwrite files we don't own, or that the user edited.
+    # Safety: never overwrite files we don't own, or that someone edited.
     problems = []
     for rel, content in files.items():
         p = target / rel
@@ -300,10 +352,9 @@ def cmd_install(args):
                 problems.append(f"{rel} was edited since agent-team generated it")
         elif MARK not in current:
             problems.append(f"{rel} exists and wasn't created by agent-team")
-    if problems and not args.force:
+    if problems and not force:
         print("Refusing to overwrite:\n  " + "\n  ".join(problems))
-        print("Move your changes into .agent-team/config.toml or the agent-team source, "
-              "or re-run with --force.")
+        print(f"Move your changes into {LOCAL_CONFIG} or the agent-team source, or re-run with --force.")
         sys.exit(1)
 
     local_cfg = target / LOCAL_CONFIG
@@ -320,12 +371,11 @@ def cmd_install(args):
         if rel not in files:
             plan.delete(target / rel)
 
-    blocks = []
-    agents_md = target / "AGENTS.md"
+    # AGENTS.md block that tells Codex how to enter governor mode.
+    agents_md = target / LAYOUT[mode]["agents_md"]
     old_agents = agents_md.read_text() if agents_md.exists() else ""
     if "codex" in providers:
-        new_agents = upsert_block(old_agents, AGENTS_MD_BLOCK)
-        blocks.append("AGENTS.md")
+        new_agents = upsert_block(old_agents, agents_md_block(ctx.support_dir))
     else:
         new_agents = strip_block(old_agents)
     if new_agents != old_agents:
@@ -336,7 +386,7 @@ def cmd_install(args):
 
     set_agent = lock.get("claude_default_agent", False)
     settings = target / ".claude/settings.json"
-    if args.default_governor and "claude" in providers:
+    if default_governor and "claude" in providers:
         data = json.loads(settings.read_text()) if settings.exists() else {}
         gov_name = next(rc["name"] for rc in cfg["roles"].values() if rc.get("main_session"))
         if data.get("agent") != gov_name:
@@ -344,40 +394,114 @@ def cmd_install(args):
             plan.write(settings, json.dumps(data, indent=2) + "\n", "update" if settings.exists() else "create")
         set_agent = True
 
+    hook = install_hook(plan) if mode == "global" else False
+
     new_lock = {
         "version": VERSION,
+        "mode": mode,
+        "source": str(ROOT),
         "providers": providers,
         "files": {rel: sha(c) for rel, c in files.items()},
-        "blocks": blocks,
+        "agents_md": LAYOUT[mode]["agents_md"] if "codex" in providers else None,
         "claude_default_agent": set_agent and "claude" in providers,
+        "hook": hook or lock.get("hook", False),
     }
-    if not args.dry_run:
+    if not dry_run:
         (target / STATE_DIR).mkdir(exist_ok=True)
         (target / LOCK).write_text(json.dumps(new_lock, indent=2) + "\n")
 
+    if quiet:
+        return plan
     plan.show(target)
-    if args.dry_run:
+    if dry_run:
         print("(dry run, nothing written)")
-        return
-    print(f"\nagent-team {VERSION} installed for: {', '.join(providers)}")
+        return plan
+    where = "your home folders (all repositories)" if mode == "global" else str(target)
+    print(f"\nagent-team {VERSION} installed in {where} for: {', '.join(providers)}")
+    if mode == "repo" and (Path.home() / LOCK).exists():
+        print("  Note: there's also a global install. Claude Code prefers these repo-level copies here.")
     if "claude" in providers:
-        print("  Claude Code: claude --agent governor" + (" (now the default here)" if set_agent else ""))
+        print("  Claude Code: claude --agent governor" + (" (now the default)" if set_agent else ""))
     if "codex" in providers:
         print('  Codex:       ask "run the agent team: <task>"')
-    print("  Planner:     use the agent-team-plan skill; plans go in .agent-team/plans/")
-    print("  Commit the generated files (.agent-team/, agent and skill folders, AGENTS.md) to share them.")
+    print("  Planner:     use the agent-team-plan skill; plans go in <repo>/.agent-team/plans/")
+    if mode == "global":
+        print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
+        print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")
+    else:
+        print("  Commit the generated files (.agent-team/, agent and skill folders, AGENTS.md) to share them.")
+    return plan
+
+
+def install_hook(plan):
+    """Add a post-merge hook to this checkout so `git pull` rebuilds the global install."""
+    hooks = ROOT / ".git" / "hooks"
+    if not hooks.is_dir():
+        return False
+    hook = hooks / "post-merge"
+    script = (
+        "#!/bin/sh\n"
+        f"{HOOK_MARK}\n"
+        f"\"{sys.executable}\" \"{ROOT / 'bin' / 'agent-team'}\" rebuild "
+        "|| echo \"agent-team: rebuild failed; run bin/agent-team rebuild\"\n"
+    )
+    if hook.exists():
+        current = hook.read_text()
+        if HOOK_MARK not in current:
+            print(f"note: {hook} already exists, so it wasn't changed. Run `agent-team rebuild` after pulling.")
+            return False
+        if current == script:
+            return True
+    plan.write(hook, script, "hook", mode=0o755)
+    return True
+
+
+# ---------- commands ----------
+
+def parse_providers(value):
+    providers = [p.strip() for p in value.split(",") if p.strip()]
+    bad = [p for p in providers if p not in PROVIDERS]
+    if bad or not providers:
+        sys.exit(f"--providers must be a comma-separated subset of {', '.join(PROVIDERS)}")
+    return providers
+
+
+def cmd_install(args):
+    target, mode = resolve_target(args)
+    install(target, mode, parse_providers(args.providers), args.default_governor, args.force, args.dry_run)
+
+
+def cmd_rebuild(args):
+    home = Path.home()
+    lock = read_lock(home)
+    if not (home / LOCK).exists():
+        sys.exit("No global install found. Run: agent-team install --global")
+    plan = install(home, "global", lock["providers"], lock.get("claude_default_agent", False), quiet=True)
+    changed = [a for a in plan.actions if not a.startswith("hook")]
+    print(f"agent-team {VERSION}: global install rebuilt ({len(changed)} file(s) changed).")
+
+
+def cmd_update(args):
+    if not (ROOT / ".git").exists():
+        sys.exit(f"{ROOT} isn't a git checkout, so it can't be updated with git pull.")
+    r = subprocess.run(["git", "-C", str(ROOT), "pull", "--ff-only"])
+    if r.returncode != 0:
+        sys.exit("git pull failed; nothing was rebuilt.")
+    if (Path.home() / LOCK).exists():
+        # VERSION may have changed, so rebuild in a fresh process.
+        sys.exit(subprocess.run([sys.executable, str(ROOT / "bin" / "agent-team"), "rebuild"]).returncode)
 
 
 def cmd_uninstall(args):
-    target = Path(args.target).resolve()
+    target, mode = resolve_target(args)
     lock = read_lock(target)
-    if not lock["files"] and not (target / LOCK).exists():
-        sys.exit("agent-team isn't installed here (no .agent-team/lock.json)")
+    if not (target / LOCK).exists():
+        sys.exit("agent-team isn't installed there (no .agent-team/lock.json)")
     plan = Plan(args.dry_run)
     for rel in lock["files"]:
         if (target / rel).exists():
             plan.delete(target / rel)
-    agents_md = target / "AGENTS.md"
+    agents_md = target / (lock.get("agents_md") or LAYOUT[mode]["agents_md"])
     if agents_md.exists():
         old = agents_md.read_text()
         new = strip_block(old)
@@ -391,6 +515,9 @@ def cmd_uninstall(args):
                 plan.write(settings, json.dumps(data, indent=2) + "\n", "update")
             else:
                 plan.delete(settings)
+    hook = ROOT / ".git" / "hooks" / "post-merge"
+    if mode == "global" and hook.exists() and HOOK_MARK in hook.read_text():
+        plan.delete(hook)
     plan.delete(target / LOCK)
     plan.show(target)
     if args.dry_run:
@@ -400,12 +527,14 @@ def cmd_uninstall(args):
 
 
 def cmd_status(args):
-    target = Path(args.target).resolve()
+    target, mode = resolve_target(args)
     lock = read_lock(target)
     if not (target / LOCK).exists():
         print("Not installed.")
         return
-    print(f"Installed: {lock['version']} (source is {VERSION})  providers: {', '.join(lock['providers'])}")
+    print(f"{mode} install: {lock['version']} (source checkout is {VERSION})  providers: {', '.join(lock['providers'])}")
+    if lock["version"] != VERSION:
+        print("  Out of date: run `agent-team rebuild`" if mode == "global" else "  Out of date: re-run install")
     for rel, digest in lock["files"].items():
         p = target / rel
         state = "missing" if not p.exists() else ("ok" if sha(p.read_text()) == digest else "edited")
@@ -422,25 +551,40 @@ def main():
     ap = argparse.ArgumentParser(prog="agent-team", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     sp = ap.add_subparsers(dest="cmd", required=True)
-    i = sp.add_parser("install", help="install or update the team in a repo")
-    i.add_argument("target")
+
+    def add_target(p):
+        p.add_argument("target", nargs="?", help="repository path (omit with --global)")
+        p.add_argument("--global", dest="global_", action="store_true",
+                       help="your home folders, so every repository uses it")
+
+    i = sp.add_parser("install", help="install or update the team globally or in a repo")
+    add_target(i)
     i.add_argument("--providers", default="claude,codex")
     i.add_argument("--default-governor", action="store_true",
-                   help="make the governor the default Claude Code agent in this repo")
+                   help="make the governor the default Claude Code agent")
     i.add_argument("--force", action="store_true", help="overwrite files agent-team doesn't own")
     i.add_argument("--dry-run", action="store_true")
     i.set_defaults(func=cmd_install)
+
+    r = sp.add_parser("rebuild", help="rebuild the global install from this checkout")
+    r.set_defaults(func=cmd_rebuild)
+    up = sp.add_parser("update", help="git pull this checkout, then rebuild the global install")
+    up.set_defaults(func=cmd_update)
+
     u = sp.add_parser("uninstall", help="remove everything agent-team generated")
-    u.add_argument("target")
+    add_target(u)
     u.add_argument("--dry-run", action="store_true")
     u.set_defaults(func=cmd_uninstall)
+
     s = sp.add_parser("status", help="show what's installed and whether files were edited")
-    s.add_argument("target")
+    add_target(s)
     s.set_defaults(func=cmd_status)
+
     v = sp.add_parser("validate-plan", help="check a plan file against the plan format")
     v.add_argument("plan")
     v.add_argument("--ready", action="store_true", help="also require Status: ready")
     v.set_defaults(func=cmd_validate_plan)
+
     args = ap.parse_args()
     args.func(args)
 

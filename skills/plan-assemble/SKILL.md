@@ -7,10 +7,10 @@ description: Step 5 of the agent-team planner. Validates the plan file, fixes pr
 
 ## How
 
-1. Run `python3 .agent-team/validate_plan.py <plan-file>`.
+1. Run `python3 {{support_dir}}/validate_plan.py <plan-file>`.
 2. Fix each error in the step that owns it: scope for acceptance criteria, decompose for units, waves and ownership, verify for verification items. Then re-run until it reports `VALID`. Fix warnings unless there's a good reason not to.
 3. Fill in **Risks and open questions**: baseline failures from recon, assumptions you made, and any decisions the user still has to make.
-4. Set `Status: ready`, then run `python3 .agent-team/validate_plan.py <plan-file> --ready`.
+4. Set `Status: ready`, then run `python3 {{support_dir}}/validate_plan.py <plan-file> --ready`.
 5. Hand over to the user with:
    - the plan path
    - a summary of units per wave, the number of acceptance criteria and the number of verification items

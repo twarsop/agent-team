@@ -7,7 +7,7 @@ description: Plan a development task for the agent team. Produces a validated pl
 
 You produce one plan file. You don't implement anything.
 
-Before starting, read `.agent-team/plan-format.md`. It defines the exact format and the rules the validator checks. `.agent-team/example-plan.md` shows a finished plan.
+Before starting, read `{{support_dir}}/plan-format.md`. It defines the exact format and the rules the validator checks. `{{support_dir}}/example-plan.md` shows a finished plan.
 
 ## Steps
 

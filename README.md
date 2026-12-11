@@ -1,6 +1,6 @@
 # agent-team
 
-A reusable "planner, governor and workers" agent team for development work. It installs into any repository for **Claude Code** and **OpenAI Codex**.
+A reusable "planner, governor and workers" agent team for development work. It works with **Claude Code** and **OpenAI Codex**, and is installed once from a central copy, so every repository you work in uses the same version.
 
 Work happens in two stages:
 
@@ -8,6 +8,29 @@ Work happens in two stages:
 2. **Execute:** you hand the plan to the governor. It runs the units in waves, delegates to implementers, testers and reviewers, loops on failures up to set limits, and reports back what was done, what wasn't, and why.
 
 Planning is optional. Without a plan, the governor plans the work itself.
+
+## Install once
+
+```bash
+git clone https://github.com/twarsop/agent-team ~/agent-team
+~/agent-team/bin/agent-team install --global
+```
+
+That's the whole setup. The agents and planner skills go in your home folders, where both tools look for them in every repository:
+
+| | Claude Code | Codex |
+|---|---|---|
+| Agents | `~/.claude/agents/` | `~/.codex/agents/` |
+| Planner skills | `~/.claude/skills/` | `~/.agents/skills/` |
+| Governor-mode instructions | (the `governor` agent) | a marked block in `~/.codex/AGENTS.md` |
+
+Two Codex caveats: the global install assumes Codex's home is `~/.codex`, so it won't work if you've set `CODEX_HOME`. And if you have a `~/.codex/AGENTS.override.md`, Codex reads that instead of `AGENTS.md`, so copy the agent-team block into it.
+
+Shared support files (the plan format, validator and example) live in `~/.agent-team/`. Nothing is written into your repositories except the plans you create.
+
+Options: `--providers claude` or `--providers codex` to install for one tool only, `--default-governor` to make the governor Claude Code's default agent, and `--dry-run` to preview.
+
+**Updating:** run `git pull` in `~/agent-team`. A git hook rebuilds the global install straight away, so every repository picks up the change. `agent-team update` does the same in one command, and `agent-team status --global` shows the installed version.
 
 ## 1. Plan
 
@@ -102,52 +125,43 @@ flowchart TD
 | `team.toml` | Roles, tiers, model mapping and loop limits. |
 | `skills/` | The planner skills (`agent-team-plan` plus five step skills). |
 | `planner/` | Plan format spec, validator and an example plan. |
-| `bin/agent-team` | Installer and plan validator CLI (Python 3.11+, standard library only). |
+| `bin/agent-team` | Installer, updater and plan validator CLI (Python 3.11+, standard library only). |
 | `tests/` | Tests: `python3 -m unittest discover tests` |
 
-## Install into a repo
+## Per-repo settings
 
-```bash
-git clone <this repo> ~/agent-team
-~/agent-team/bin/agent-team install path/to/your-repo                       # Claude Code + Codex
-~/agent-team/bin/agent-team install path/to/your-repo --providers claude    # just one
-~/agent-team/bin/agent-team install path/to/your-repo --default-governor    # make governor the Claude default here
-~/agent-team/bin/agent-team install path/to/your-repo --dry-run             # preview
-```
-
-This writes:
-
-- `.claude/agents/*.md`: Claude Code subagents (governor, implementer, tester, unit-reviewer, final-reviewer)
-- `.codex/agents/*.toml`: Codex custom agents for the workers
-- `AGENTS.md`: a marked block telling Codex how to enter governor mode (the rest of the file is left alone)
-- `.agent-team/governor.codex.md`: the governor prompt rendered for Codex
-- `.claude/skills/` and `.agents/skills/`: the planner skills for Claude Code and Codex
-- `.agent-team/plan-format.md`, `validate_plan.py`, `example-plan.md`: the plan format, its validator and an example
-- `.agent-team/config.toml`: per-repo overrides (created once and never overwritten)
-- `.agent-team/lock.json`: what was generated, so updates and uninstalls are safe
-
-Commit these files so everyone working on the repo gets the team.
-
-## Customise per repo
-
-Edit `.agent-team/config.toml` in the target repo, then re-run `install`:
+To change settings for one repository, add `.agent-team/config.toml` to it. The governor reads it every time it starts, so there's nothing to reinstall:
 
 ```toml
 [settings]
 max_parallel = 6
 max_fix_rounds = 2
+max_final_reviews = 2
 test_command = "pnpm test"
+```
 
+For defaults that apply everywhere, including Codex model choices, edit `~/.agent-team/config.toml` and run `agent-team rebuild`:
+
+```toml
 [tiers.high]
 codex_model = "<your preferred top model>"
 ```
 
-Don't edit generated files directly. The installer detects edits and refuses to overwrite them (`--force` overrides this). `agent-team status <repo>` shows which files are ok, edited or missing.
+Don't edit generated files directly. The installer detects edits and refuses to overwrite them (`--force` overrides this). Change the source in this repo instead.
 
-## Update and remove
+## Optional: install into a repository
 
-- **Update:** pull this repo, then re-run `install` on each target. Only changed files are rewritten, and files from removed roles or providers are deleted.
-- **Remove:** `agent-team uninstall <repo>` removes everything it generated, strips the `AGENTS.md` block and the default-agent setting, and keeps `config.toml`.
+If a team wants the agents committed with a project, so anyone who clones it gets them without a global install, you can still install into a repository:
+
+```bash
+~/agent-team/bin/agent-team install path/to/repo
+```
+
+This writes the same files into the repo (`.claude/`, `.codex/`, `.agents/skills/`, `.agent-team/`, and a block in `AGENTS.md`), pinned to the version you installed. Re-run it to update. Claude Code prefers repo-level agents over global ones with the same name, so a repo install overrides the global one in that repo.
+
+## Remove
+
+`agent-team uninstall --global` (or `uninstall <repo>`) removes every generated file, the `AGENTS.md` block, the default-agent setting and the git hook. It keeps your `config.toml`.
 
 ## How the providers differ
 
