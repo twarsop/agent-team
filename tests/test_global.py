@@ -9,7 +9,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
@@ -54,17 +53,13 @@ class GlobalInstallTests(unittest.TestCase):
         h = self.home
         self.assertTrue((h / ".claude/agents/governor.md").exists())
         self.assertTrue((h / ".claude/skills/plan-verify/SKILL.md").exists())
-        self.assertTrue((h / ".agents/skills/agent-team-plan/SKILL.md").exists())
-        for p in (h / ".codex/agents").iterdir():
-            tomllib.loads(p.read_text())
         # Support files are referenced by absolute path so they work from any repo.
         support = str(h / ".agent-team")
         gov = (h / ".claude/agents/governor.md").read_text()
         self.assertIn(f"python3 {support}/validate_plan.py", gov)
         self.assertIn("Repository settings", gov)
         self.assertIn(f"{support}/validate_plan.py", (h / ".claude/skills/plan-assemble/SKILL.md").read_text())
-        self.assertIn(f"{support}/governor.codex.md", (h / ".codex/AGENTS.md").read_text())
-        self.assertNotIn("{{", (h / ".agents/skills/agent-team-plan/SKILL.md").read_text())
+        self.assertNotIn("{{", (h / ".claude/skills/agent-team-plan/SKILL.md").read_text())
         hook = self.checkout / ".git/hooks/post-merge"
         self.assertTrue(os.access(hook, os.X_OK))
         lock = json.loads((h / ".agent-team/lock.json").read_text())
@@ -92,14 +87,9 @@ class GlobalInstallTests(unittest.TestCase):
         self.assertEqual(lock["version"], "9.9.9")
         self.assertIn("global install: 9.9.9", self.run_cli("status", "--global").stdout)
 
-    def test_existing_codex_agents_md_is_preserved(self):
-        agents_md = self.home / ".codex/AGENTS.md"
-        agents_md.parent.mkdir(parents=True)
-        agents_md.write_text("# My global rules\n")
+    def test_uninstall_global(self):
         self.run_cli("install", "--global")
-        self.assertTrue(agents_md.read_text().startswith("# My global rules"))
         self.run_cli("uninstall", "--global")
-        self.assertEqual(agents_md.read_text(), "# My global rules\n")
         self.assertFalse((self.home / ".claude/agents/governor.md").exists())
         self.assertFalse((self.home / ".claude/skills/plan-verify").exists())
         self.assertFalse((self.checkout / ".git/hooks/post-merge").exists())
@@ -114,7 +104,7 @@ class GlobalInstallTests(unittest.TestCase):
         self.run_cli("install", "--global")
         repo = self.tmp / "proj"
         repo.mkdir()
-        r = self.run_cli("install", str(repo), "--providers", "claude")
+        r = self.run_cli("install", str(repo))
         self.assertIn("also a global install", r.stdout)
         gov = (repo / ".claude/agents/governor.md").read_text()
         self.assertIn("python3 .agent-team/validate_plan.py", gov)

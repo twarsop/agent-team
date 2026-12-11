@@ -15,9 +15,7 @@ description: Step 5 of the agent-team planner. Validates the plan file, fixes pr
    - the plan path
    - a summary of units per wave, the number of acceptance criteria and the number of verification items
    - any open questions they should answer first
-   - how to run it:
-     - Claude Code: `claude --agent governor`, then "Execute the plan at `<plan-file>`"
-     - Codex: "Run the agent team on the plan at `<plan-file>`"
+   - how to run it: `claude --agent governor`, then "Execute the plan at `<plan-file>`"
 
 ## Done when
 

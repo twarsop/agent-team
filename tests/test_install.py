@@ -3,7 +3,6 @@ import json
 import subprocess
 import sys
 import tempfile
-import tomllib
 import unittest
 from pathlib import Path
 
@@ -26,7 +25,7 @@ class InstallTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_install_both_providers(self):
+    def test_install_agents(self):
         run("install", str(self.repo))
         claude = self.repo / ".claude/agents"
         self.assertEqual(
@@ -39,28 +38,17 @@ class InstallTests(unittest.TestCase):
         self.assertNotIn("Agent", impl.split("---")[1])  # workers can't delegate
         self.assertIn("model: opus", (claude / "final-reviewer.md").read_text())
         self.assertNotIn("{{", (claude / "governor.md").read_text())
-
-        codex = self.repo / ".codex/agents"
-        names = sorted(p.name for p in codex.iterdir())
-        self.assertEqual(names, ["final_reviewer.toml", "implementer.toml", "tester.toml", "unit_reviewer.toml"])
-        for p in codex.iterdir():
-            data = tomllib.loads(p.read_text())
-            for key in ("name", "description", "developer_instructions"):
-                self.assertIn(key, data)
-            self.assertNotIn("{{", data["developer_instructions"])
-
-        agents_md = (self.repo / "AGENTS.md").read_text()
-        self.assertTrue(agents_md.startswith("# Project rules"))
-        self.assertIn("agent-team:start", agents_md)
-        self.assertIn("unit_reviewer", (self.repo / ".agent-team/governor.codex.md").read_text())
+        # The repo's own AGENTS.md is left alone.
+        self.assertEqual((self.repo / "AGENTS.md").read_text(), "# Project rules\n\nUse tabs.\n")
 
     def test_reinstall_is_idempotent_and_picks_up_overrides(self):
         run("install", str(self.repo))
-        first = (self.repo / "AGENTS.md").read_text()
         cfg = self.repo / ".agent-team/config.toml"
         cfg.write_text('[settings]\nmax_fix_rounds = 5\ntest_command = "pytest -q"\n')
-        run("install", str(self.repo))
-        self.assertEqual((self.repo / "AGENTS.md").read_text(), first)
+        r = run("install", str(self.repo))
+        self.assertIn("update", r.stdout)
+        r = run("install", str(self.repo))
+        self.assertNotIn("update", r.stdout.split("agent-team")[0])
         gov = (self.repo / ".claude/agents/governor.md").read_text()
         self.assertIn("up to 5 fix rounds", gov)
         self.assertIn("`pytest -q`", (self.repo / ".claude/agents/tester.md").read_text())
@@ -81,11 +69,16 @@ class InstallTests(unittest.TestCase):
         r = run("install", str(self.repo), ok=False)
         self.assertIn("wasn't created by agent-team", r.stdout)
 
-    def test_switching_providers_removes_stale_files(self):
+    def test_removed_files_are_cleaned_up(self):
         run("install", str(self.repo))
-        run("install", str(self.repo), "--providers", "claude")
-        self.assertFalse((self.repo / ".codex/agents/tester.toml").exists())
-        self.assertNotIn("agent-team:start", (self.repo / "AGENTS.md").read_text())
+        lock_path = self.repo / ".agent-team/lock.json"
+        lock = json.loads(lock_path.read_text())
+        stale = self.repo / ".claude/agents/old-role.md"
+        stale.write_text("old")
+        lock["files"][".claude/agents/old-role.md"] = "x"
+        lock_path.write_text(json.dumps(lock))
+        run("install", str(self.repo))
+        self.assertFalse(stale.exists())
 
     def test_default_governor_and_uninstall(self):
         settings = self.repo / ".claude/settings.json"

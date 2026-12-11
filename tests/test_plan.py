@@ -80,16 +80,15 @@ class PlannerInstallTests(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             skills = ["agent-team-plan", "plan-assemble", "plan-decompose", "plan-recon", "plan-scope", "plan-verify"]
-            for base in (".claude/skills", ".agents/skills"):
-                self.assertEqual(sorted(p.name for p in (repo / base).iterdir()), skills)
-                skill = (repo / base / "plan-verify/SKILL.md").read_text()
-                self.assertTrue(skill.startswith("---\nname: plan-verify\n"))
+            base = repo / ".claude/skills"
+            self.assertEqual(sorted(p.name for p in base.iterdir()), skills)
+            skill = (base / "plan-verify/SKILL.md").read_text()
+            self.assertTrue(skill.startswith("---\nname: plan-verify\n"))
             installed = repo / ".agent-team/validate_plan.py"
             check = subprocess.run([sys.executable, str(installed), str(repo / ".agent-team/example-plan.md"), "--ready"],
                                    capture_output=True, text=True)
             self.assertEqual(check.returncode, 0, check.stdout)
             self.assertIn("Get a valid plan", (repo / ".claude/agents/governor.md").read_text())
-            self.assertIn("agent-team-plan", (repo / "AGENTS.md").read_text())
 
 
 if __name__ == "__main__":

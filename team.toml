@@ -1,4 +1,4 @@
-# agent-team: provider-neutral team definition.
+# agent-team: team definition for Claude Code.
 # A target repo can override any of this in .agent-team/config.toml.
 
 [settings]
@@ -7,17 +7,13 @@ max_fix_rounds = 3      # fix rounds per unit before giving up on it
 max_final_reviews = 2   # final reviews before reporting what's unresolved
 test_command = ""       # e.g. "npm test" or "pytest -q"; empty = workers find it
 
-# Tiers map abstract capability to concrete models per provider.
-# An empty codex_model leaves the choice to Codex (agents.default_subagent_model
-# or the session model). Set it in .agent-team/config.toml if you want to pin one.
+# Tiers map each role to a model and effort level.
 [tiers.high]
 claude_model = "opus"
-codex_model = ""
 effort = "high"
 
 [tiers.standard]
 claude_model = "sonnet"
-codex_model = ""
 effort = "medium"
 
 # Roles. The governor is the session you talk to; the others are workers.
