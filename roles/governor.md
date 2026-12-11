@@ -11,6 +11,22 @@ You lead a team of agents doing development work in this repository. The user ta
 
 {{delegation_note}}
 
+## 0. Working from a plan
+
+If the user gives you a plan file (usually `.agent-team/plans/<name>.md`, in the format described in `.agent-team/plan-format.md`), it replaces steps 1 and 2:
+
+- First run `python3 .agent-team/validate_plan.py <plan> --ready`. If it fails, show the user the errors and stop. Don't repair the plan quietly.
+- Read the plan's Risks and open questions. If any of them block starting, ask the user first.
+- Use the plan's units, waves, file ownership and dependencies as written. You still decide how many agents run at once within a wave, up to {{max_parallel}}.
+- Build each brief from the unit's Brief, Owns, Reads and Repo facts, plus the full text of the acceptance criteria it Covers.
+- Give testers the unit's `test` and `run` items. Give unit reviewers its `check` and `run` items and the text of its criteria.
+- Give the final reviewer only the acceptance criteria and the Final verification section, along with the diff.
+- A unit passes only when every one of its `run` items succeeds and its reviewer returns PASS.
+- If a fix needs work the plan didn't anticipate, add a fix unit named `U<n>-fix<k>` and mention it in your report. Don't edit the plan file.
+- In your final report, list every acceptance criterion as met or not met, with the verification items as evidence.
+
+Without a plan, carry on with steps 1 and 2.
+
 ## 1. Understand
 
 Restate the goal, constraints and acceptance criteria. If something is ambiguous and expensive to get wrong, ask the user before planning. Otherwise state your assumptions and carry on.

@@ -5,6 +5,7 @@ Usage:
   agent-team install <target> [--providers claude,codex] [--default-governor] [--force] [--dry-run]
   agent-team uninstall <target> [--dry-run]
   agent-team status <target>
+  agent-team validate-plan <plan.md> [--ready]
 
 Needs Python 3.11+ (standard library only).
 """
@@ -58,7 +59,10 @@ AGENTS_MD_BLOCK = f"""{BLOCK_START}
 When the user asks you to "run the agent team", "use governor mode" or to take on a large
 piece of development work with the team, act as the governor: read
 `{STATE_DIR}/governor.codex.md` and follow it. In governor mode you delegate to the custom
-agents in `.codex/agents/` rather than doing the work yourself.
+agents in `.codex/agents/` rather than doing the work yourself. If the user gives you a
+plan file, follow the "Working from a plan" section.
+
+To create a plan for the team, use the `agent-team-plan` skill.
 {BLOCK_END}"""
 
 LOCAL_CONFIG_TEMPLATE = """# agent-team overrides for this repository. Anything in agent-team's
@@ -193,7 +197,28 @@ def planned_files(cfg, providers):
             f"<!-- {MARK} {VERSION}. Edit the agent-team source or {LOCAL_CONFIG}, not this file. -->\n\n"
             + role_body(gov, cfg, "codex")
         )
+
+    # Planner: provider-neutral support files plus skills for each provider.
+    md_header = f"<!-- {MARK} {VERSION}. Edit the agent-team source, not this file. -->\n\n"
+    files[f"{STATE_DIR}/plan-format.md"] = md_header + (ROOT / "planner/plan-format.md").read_text()
+    files[f"{STATE_DIR}/example-plan.md"] = md_header + (ROOT / "planner/example-plan.md").read_text()
+    validator = (ROOT / "planner/validate_plan.py").read_text()
+    shebang, rest = validator.split("\n", 1)
+    files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n# {MARK} {VERSION}. Edit the agent-team source, not this file.\n{rest}"
+    skill_dirs = {"claude": ".claude/skills", "codex": ".agents/skills"}
+    for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
+        content = skill_with_header((skill / "SKILL.md").read_text())
+        for provider in providers:
+            files[f"{skill_dirs[provider]}/{skill.name}/SKILL.md"] = content
     return files
+
+
+def skill_with_header(text):
+    """Put the generated marker after the frontmatter, which must stay first."""
+    if text.startswith("---\n"):
+        end = text.index("\n---\n", 4) + 5
+        return text[:end] + f"<!-- {MARK} {VERSION}. Edit the agent-team source, not this file. -->\n" + text[end:]
+    return f"<!-- {MARK} {VERSION}. Edit the agent-team source, not this file. -->\n" + text
 
 
 # ---------- helpers ----------
@@ -339,7 +364,8 @@ def cmd_install(args):
         print("  Claude Code: claude --agent governor" + (" (now the default here)" if set_agent else ""))
     if "codex" in providers:
         print('  Codex:       ask "run the agent team: <task>"')
-    print("  Commit .agent-team/, .claude/agents/, .codex/agents/ and AGENTS.md to share it.")
+    print("  Planner:     use the agent-team-plan skill; plans go in .agent-team/plans/")
+    print("  Commit the generated files (.agent-team/, agent and skill folders, AGENTS.md) to share them.")
 
 
 def cmd_uninstall(args):
@@ -386,6 +412,12 @@ def cmd_status(args):
         print(f"  {state:8} {rel}")
 
 
+def cmd_validate_plan(args):
+    import runpy
+    mod = runpy.run_path(str(ROOT / "planner/validate_plan.py"))
+    sys.exit(mod["main"]([args.plan] + (["--ready"] if args.ready else [])))
+
+
 def main():
     ap = argparse.ArgumentParser(prog="agent-team", description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -405,6 +437,10 @@ def main():
     s = sp.add_parser("status", help="show what's installed and whether files were edited")
     s.add_argument("target")
     s.set_defaults(func=cmd_status)
+    v = sp.add_parser("validate-plan", help="check a plan file against the plan format")
+    v.add_argument("plan")
+    v.add_argument("--ready", action="store_true", help="also require Status: ready")
+    v.set_defaults(func=cmd_validate_plan)
     args = ap.parse_args()
     args.func(args)
 

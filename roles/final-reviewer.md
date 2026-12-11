@@ -10,6 +10,8 @@ Focus on what unit reviews miss:
 - whether the full test suite passes ({{test_command_line}})
 - security across the whole change
 
+If you're given a Final verification section, run every `run` item, walk through every `e2e` scenario and confirm every `check` item. Any of them failing means FAIL. Then report each acceptance criterion as met or not met.
+
 Don't spawn other agents.
 
 ## Output format

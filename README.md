@@ -44,8 +44,10 @@ flowchart TD
 |---|---|
 | `roles/*.md` | Provider-neutral prompts for each role. Edit behaviour here. |
 | `team.toml` | Roles, tiers, model mapping and loop limits. |
-| `bin/agent-team` | Installer (Python 3.11+, standard library only). |
-| `tests/` | Installer tests: `python3 -m unittest discover tests` |
+| `skills/` | The planner skills (`agent-team-plan` plus five step skills). |
+| `planner/` | Plan format spec, validator and an example plan. |
+| `bin/agent-team` | Installer and plan validator CLI (Python 3.11+, standard library only). |
+| `tests/` | Tests: `python3 -m unittest discover tests` |
 
 ## Install into a repo
 
@@ -63,6 +65,8 @@ This writes:
 - `.codex/agents/*.toml`: Codex custom agents for the workers
 - `AGENTS.md`: a marked block telling Codex how to enter governor mode (the rest of the file is left alone)
 - `.agent-team/governor.codex.md`: the governor prompt rendered for Codex
+- `.claude/skills/` and `.agents/skills/`: the planner skills for Claude Code and Codex
+- `.agent-team/plan-format.md`, `validate_plan.py`, `example-plan.md`: the plan format, its validator and an example
 - `.agent-team/config.toml`: per-repo overrides (created once and never overwritten)
 - `.agent-team/lock.json`: what was generated, so updates and uninstalls are safe
 
@@ -72,6 +76,48 @@ Commit these files so everyone working on the repo gets the team.
 
 - **Claude Code:** `claude --agent governor`, then describe the work. With `--default-governor`, a plain `claude` is enough.
 - **Codex:** `run the agent team: <task>`. Codex spawns subagents only when asked, so this phrase (or "governor mode") is what starts it.
+
+## Planner
+
+Planning is a separate step that comes before the team runs. The `agent-team-plan` skill runs five step skills in order and writes a plan to `.agent-team/plans/<slug>.md`. The governor then carries out that plan instead of planning the work itself.
+
+```mermaid
+flowchart LR
+    scope["<b>plan-scope</b><br/>goal · out of scope<br/>acceptance criteria"]
+    recon["<b>plan-recon</b><br/>commands · conventions<br/>baseline"]
+    decomp["<b>plan-decompose</b><br/>units · waves<br/>ownership · briefs"]
+    verify["<b>plan-verify</b><br/>run · test · check · e2e<br/>tagged to criteria"]
+    assemble["<b>plan-assemble</b><br/>validate · fix<br/>mark ready"]
+    plan[["<b>plan.md</b>"]]
+    gov(["<b>Governor</b>"])
+
+    scope --> recon --> decomp --> verify --> assemble --> plan --> gov
+    assemble -.->|errors go back to the owning step| decomp
+
+    classDef step fill:#EEEDFE,stroke:#534AB7,stroke-width:1.5px,color:#26215C
+    classDef out fill:#F1EFE8,stroke:#5F5E5A,stroke-width:1.5px,color:#2C2C2A
+    class scope,recon,decomp,verify,assemble step
+    class plan,gov out
+```
+
+**Verification is the core of the plan.** Each unit carries typed verification items tagged to acceptance criteria:
+
+| Item | Used by | Example |
+|---|---|---|
+| `run` | tester, reviewers | ``run: `npm test -- reset-tokens` → all tests pass`` |
+| `test` | tester | `test: [AC-3] a token used twice returns null the second time` |
+| `check` | reviewers | `check: [AC-3] only the token hash is stored` |
+| `e2e` | final reviewer | `e2e: [AC-1, AC-4] request reset, follow link, set password, log in` |
+
+A unit passes only when all of its `run` items succeed and its reviewer passes it. The validator makes sure every acceptance criterion is covered by a unit and checked by at least one item.
+
+**Usage**
+
+- **Claude Code:** ask it to "plan this for the agent team: …" (or use `/agent-team-plan`). Then run `claude --agent governor` and say "Execute the plan at `.agent-team/plans/<slug>.md`".
+- **Codex:** use `$agent-team-plan`, then say "Run the agent team on the plan at `.agent-team/plans/<slug>.md`".
+- **Check any plan,** including one written by hand: `agent-team validate-plan <plan.md> [--ready]`, or `python3 .agent-team/validate_plan.py <plan.md>` inside a target repo.
+
+See `planner/plan-format.md` for the full format and rules, and `planner/example-plan.md` for a complete example.
 
 ## Customise per repo
 
