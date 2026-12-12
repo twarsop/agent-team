@@ -25,7 +25,9 @@ class BoardTests(unittest.TestCase):
         # Copy the source without .git so the global install doesn't touch this repo's hooks.
         self.src = self.tmp / "src"
         shutil.copytree(ROOT, self.src, ignore=shutil.ignore_patterns(".git", "__pycache__"))
-        self.env = dict(os.environ, HOME=str(self.home))
+        # Never open real browsers or tmux panes from tests.
+        self.env = dict(os.environ, HOME=str(self.home), AGENT_TEAM_BOARD="none")
+        self.env.pop("TMUX", None)
         self.repo = self.tmp / "repo"
         (self.repo / ".agent-team/plans").mkdir(parents=True)
         subprocess.run(["git", "init", "-q", str(self.repo)], check=True)
@@ -185,6 +187,102 @@ class BoardTests(unittest.TestCase):
         finally:
             proc.terminate()
             proc.wait(timeout=5)
+
+    def fake_browser(self):
+        log = self.tmp / "opened.txt"
+        script = self.tmp / "fake-browser.sh"
+        script.write_text(f'#!/bin/sh\necho "$1" >> "{log}"\n')
+        script.chmod(0o755)
+        return dict(self.env, AGENT_TEAM_BOARD="auto", BROWSER=f"{script} %s"), log
+
+    def run_start(self, env):
+        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "start", str(self.plan)],
+                           cwd=self.repo, env=env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return r.stdout
+
+    def stop_server(self):
+        info = self.repo / ".agent-team/runs/server.json"
+        if info.exists():
+            os.kill(json.loads(info.read_text())["pid"], 15)
+            import time
+            for _ in range(50):
+                if not info.exists():
+                    break
+                time.sleep(0.1)
+
+    def wait_for(self, path):
+        import time
+        for _ in range(50):
+            if path.exists() and path.read_text().strip():
+                return path.read_text()
+            time.sleep(0.1)
+        return ""
+
+    def test_board_opens_automatically_in_browser(self):
+        import time
+        import urllib.request
+        self.cli("install", "--global")
+        env, log = self.fake_browser()
+        try:
+            out = self.run_start(env)
+            self.assertIn("Live board: opened in your browser at http://127.0.0.1:", out)
+            url = self.wait_for(log).strip()
+            self.assertTrue(url.startswith("http://127.0.0.1:"))
+            snap = json.loads(urllib.request.urlopen(url + "/state.json", timeout=5).read())
+            self.assertEqual(snap["title"], "Add password reset by email")
+            # The next run reuses the open board instead of opening another tab.
+            time.sleep(1.1)
+            out = self.run_start(env)
+            self.assertIn("has switched to this run", out)
+            self.assertEqual(log.read_text().count("http"), 1)
+        finally:
+            self.stop_server()
+        self.assertFalse((self.repo / ".agent-team/runs/server.json").exists())
+
+    def test_board_already_opened_by_claude(self):
+        self.cli("install", "--global")
+        env, log = self.fake_browser()
+        proc = subprocess.Popen([sys.executable, str(self.support("run_board.py")), "serve", "--repo", str(self.repo),
+                                 "--port", "47870", "--opened-by-claude"], env=env, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertIn("Board:", proc.stdout.readline())
+            out = self.run_start(env)
+            self.assertIn("already open in the Browser pane", out)
+            self.assertFalse(log.exists())
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
+    def test_server_stops_after_run_finishes(self):
+        import time
+        self.cli("install", "--global")
+        self.start()
+        proc = subprocess.Popen([sys.executable, str(self.support("run_board.py")), "serve", "--repo", str(self.repo),
+                                 "--port", "47880", "--idle-exit", "1"], env=self.env, stdout=subprocess.PIPE, text=True)
+        try:
+            self.assertIn("Board:", proc.stdout.readline())
+            time.sleep(2.5)
+            self.assertIsNone(proc.poll())  # run still active: keeps serving
+            subprocess.run([sys.executable, str(self.support("run_board.py")), "finish"], cwd=self.repo,
+                           env=self.env, check=True, capture_output=True)
+            proc.wait(timeout=10)  # stops by itself shortly after the run finishes
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)
+        self.assertFalse((self.repo / ".agent-team/runs/server.json").exists())
+
+    def test_board_modes(self):
+        self.cli("install", "--global")
+        self.assertIn("Live board: off", self.run_start(self.env))
+        cfg = self.repo / ".agent-team/config.toml"
+        cfg.write_text('[settings]\nmax_parallel = 2\n\n[board]\nopen = "tmux"\n')
+        import time
+        time.sleep(1.1)
+        out = self.run_start(dict(self.env, AGENT_TEAM_BOARD=""))
+        self.assertIn("isn't running inside tmux", out)
+        self.assertFalse((self.repo / ".agent-team/runs/server.json").exists())
 
     def test_new_run_abandons_unfinished_one(self):
         self.cli("install", "--global")

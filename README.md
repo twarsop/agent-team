@@ -117,14 +117,25 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 ## Watch a run live
 
-There's a terminal board and a web board. Both show the same thing, refreshed every second.
+The board opens by itself as soon as the governor starts a run. There's nothing extra to run:
 
-| Where you're running | How to watch |
+| Where you're running | Where the board appears |
 |---|---|
-| Desktop app (Code tab) | `/agent-team-run` opens the web board in the Browser pane for you. To open it yourself, run `~/agent-team/bin/agent-team watch --web` in the app's terminal and open the printed address in the Browser pane (Cmd+Shift+B / Ctrl+Shift+B). |
-| Terminal, `claude --agent governor` | In a second terminal in the same repository: `~/agent-team/bin/agent-team watch`, or `watch --web` to see it in your browser. |
+| Desktop app (Code tab), via `/agent-team-run` or asking Claude to run a plan | In the app's Browser pane, beside your session |
+| Terminal, `claude --agent governor` | In a new browser tab. If Claude Code is running inside tmux, it opens in a split pane beside it instead |
 
-The terminal board looks like this:
+If a board is already showing from an earlier run, it switches to the new run rather than opening another one. The board server stops by itself 15 minutes after a run finishes.
+
+To change where the board opens, set this in the repository's `.agent-team/config.toml`, or set the `AGENT_TEAM_BOARD` environment variable to the same values:
+
+```toml
+[board]
+open = "auto"   # auto (default), browser, tmux or none
+```
+
+You can still open it by hand at any time: `agent-team watch` in a terminal, or `agent-team watch --web` for a browser.
+
+In the terminal (in tmux, or via `agent-team watch`) it looks like this:
 
 ```
  agent-team ▸ Add password reset by email

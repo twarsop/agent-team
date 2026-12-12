@@ -15,18 +15,16 @@ You set the run up and stay in contact with the user. The `governor` agent does 
 
 ## 2. Open the live board
 
-Start the web board as a **background** command, so it keeps running while the team works:
+The user shouldn't have to do anything to see the board.
 
-```
-python3 {{support_dir}}/run_board.py serve
-```
+- **If you can open pages in the Browser pane** (as in the Claude desktop app): start the board as a **background** command, so it keeps running while the team works:
 
-It prints `Board: http://127.0.0.1:<port>`; read the port from its output. Then:
+  ```
+  python3 {{support_dir}}/run_board.py serve --opened-by-claude --idle-exit 900
+  ```
 
-- **If you can open pages in the Browser pane** (as in the Claude desktop app), open that URL there.
-- **Otherwise** give the user the URL to open in a browser. Mention that `agent-team watch` shows the same board in a terminal.
-
-The board says "No run yet" until the governor starts the run a moment later. That's expected.
+  It prints `Board: http://127.0.0.1:<port>`. Read the port from its output and open that URL in the Browser pane. The board says "No run yet" until the governor starts the run a moment later. That's expected. Because the server is marked as opened by you, the governor won't open another viewer.
+- **Otherwise** skip this step. When the governor starts the run, the board opens by itself (in a browser tab, or a tmux pane if the session is inside tmux).
 
 ## 3. Hand over to the governor
 
@@ -40,4 +38,4 @@ Add anything the user said about how to run it, such as wanting to approve the w
 
 - **If the governor stops to ask something** (which plan, a blocking risk, a decision), put the question to the user word for word. Then pass their answer back to the governor by continuing the same governor agent if you can, or by starting it again with the plan path and the answer.
 - **When it finishes,** give the user its report as it is: acceptance criteria met or not, done, not done, manual checks and decisions needed. Don't summarise away failures.
-- **Leave the board server running,** so the user can look over the final state. Tell them it stops when the session ends, or when they stop the background command.
+- **Leave the board open** so the user can look over the final state. The server stops by itself 15 minutes after the run finishes.

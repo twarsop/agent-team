@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
 """Live board for agent-team runs.
 
-  run_board.py start <plan.md>        begin a run (the governor calls this)
+  run_board.py start <plan.md>        begin a run and open the live board (the governor calls this)
   run_board.py finish [--status S]    end the current run (done, stopped or failed)
   run_board.py watch [--once] [--no-color] [--repo PATH]
                                       show the live board in this terminal
-  run_board.py serve [--port N] [--repo PATH]
+  run_board.py serve [--port N] [--repo PATH] [--opened-by-claude] [--idle-exit SECONDS]
                                       serve the live board as a web page (default port 4787)
+
+When a run starts, the board opens by itself: in a tmux split pane if Claude Code
+is running inside tmux, otherwise in your browser. If Claude already opened the
+board (in the desktop app's Browser pane), nothing else opens. Choose with
+[board] open = "auto" | "browser" | "tmux" | "none" in .agent-team/config.toml,
+or the AGENT_TEAM_BOARD environment variable.
 
 Worker activity is recorded by run_hook.py, which Claude Code calls when the
 governor starts or finishes an agent. The board reads those events and redraws
@@ -107,8 +113,100 @@ def cmd_start(plan_path):
     })
     (rd / "current").write_text(run_id + "\n")
     print(f"Run {run_id} started for {plan_rel}.")
-    print("Watch it live in another terminal, from this repository:")
-    print("  agent-team watch      (or: python3 ~/.agent-team/run_board.py watch)")
+    print(open_viewer(root))
+
+
+# ---------- opening the board automatically ----------
+
+DEFAULT_PORT = 4787
+IDLE_EXIT = 900  # board server stops this long after a run finishes
+
+
+def open_mode(root):
+    mode = os.environ.get("AGENT_TEAM_BOARD", "").strip().lower()
+    cfg = root / ".agent-team" / "config.toml"
+    if not mode and cfg.is_file():
+        m = re.search(r'^\s*\[board\][^\[]*?^\s*open\s*=\s*"(\w+)"', cfg.read_text(), re.M | re.S)
+        mode = m.group(1).lower() if m else ""
+    return mode if mode in ("auto", "browser", "tmux", "none") else "auto"
+
+
+def server_info(root):
+    """The board server for this repository, if one is running."""
+    f = runs_dir(root) / "server.json"
+    try:
+        info = json.loads(f.read_text())
+        import urllib.request
+        with urllib.request.urlopen(f"http://127.0.0.1:{info['port']}/state.json", timeout=1) as r:
+            if json.loads(r.read()).get("repo") == str(root):
+                return info
+    except Exception:
+        pass
+    return None
+
+
+def ensure_server(root):
+    """Return (info, started): the running board server, starting one in the background if needed."""
+    info = server_info(root)
+    if info:
+        return info, False
+    log = open(runs_dir(root) / "server.log", "ab")
+    subprocess.Popen([sys.executable, str(Path(__file__).resolve()), "serve", "--repo", str(root),
+                      "--idle-exit", str(IDLE_EXIT)],
+                     stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+    for _ in range(50):
+        time.sleep(0.1)
+        info = server_info(root)
+        if info:
+            return info, True
+    return None, False
+
+
+def tmux_pane_alive(pane):
+    out = subprocess.run(["tmux", "list-panes", "-a", "-F", "#{pane_id}"], capture_output=True, text=True)
+    return out.returncode == 0 and pane in out.stdout.split()
+
+
+def open_viewer(root):
+    mode = open_mode(root)
+    if mode == "none":
+        return "Live board: off. Run `agent-team watch` or `agent-team watch --web` to see it."
+
+    in_tmux = bool(os.environ.get("TMUX")) and shutil.which("tmux")
+    if mode == "tmux" or (mode == "auto" and in_tmux):
+        if not in_tmux:
+            return "Live board: Claude Code isn't running inside tmux; run `agent-team watch` to see it."
+        pane_file = runs_dir(root) / "tmux_pane"
+        if pane_file.is_file() and tmux_pane_alive(pane_file.read_text().strip()):
+            return "Live board: following this run in the tmux pane beside you."
+        cmd = f'"{sys.executable}" "{Path(__file__).resolve()}" watch --repo "{root}"'
+        out = None
+        for size in (["-l", "45%"], ["-p", "45"]):  # -l N% needs tmux 3.1+; -p works on older versions
+            out = subprocess.run(["tmux", "split-window", "-h", "-d", *size, "-P", "-F", "#{pane_id}", cmd],
+                                 capture_output=True, text=True)
+            if out.returncode == 0:
+                break
+        if out.returncode == 0:
+            pane_file.write_text(out.stdout.strip() + "\n")
+            return "Live board: opened in a tmux pane beside you."
+        return "Live board: couldn't open a tmux pane; run `agent-team watch` to see it."
+
+    info, started = ensure_server(root)
+    if not info:
+        return "Live board: couldn't start the board server; run `agent-team watch` to see it."
+    url = f"http://127.0.0.1:{info['port']}"
+    if info.get("opened_by_claude"):
+        return f"Live board: already open in the Browser pane ({url})."
+    if not started:
+        return f"Live board: the board already open at {url} has switched to this run."
+    import webbrowser
+    try:
+        opened = webbrowser.open(url, new=2)
+    except Exception:
+        opened = False
+    if opened:
+        return f"Live board: opened in your browser at {url}."
+    return f"Live board: open {url} in a browser to watch."
 
 
 def cmd_finish(status):
@@ -422,7 +520,7 @@ def cmd_watch(once, color, repo):
 
 # ---------- web board ----------
 
-def cmd_serve(repo, port):
+def cmd_serve(repo, port, opened_by_claude=False, idle_exit=0):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     root = repo_root(repo or ".")
     page = (HERE / "board.html").read_bytes()
@@ -455,11 +553,46 @@ def cmd_serve(repo, port):
             continue
     if not server:
         sys.exit(f"no free port between {port} and {port + 19}")
-    print(f"Board: http://127.0.0.1:{server.server_address[1]}  (watching {root}; Ctrl+C to stop)", flush=True)
+    port = server.server_address[1]
+    rd = runs_dir(root)
+    rd.mkdir(parents=True, exist_ok=True)
+    (rd / ".gitignore").write_text("*\n")
+    info_file = rd / "server.json"
+    info_file.write_text(json.dumps({"pid": os.getpid(), "port": port, "repo": str(root),
+                                     "opened_by_claude": opened_by_claude}) + "\n")
+    print(f"Board: http://127.0.0.1:{port}  (watching {root}; Ctrl+C to stop)", flush=True)
+
+    if idle_exit:
+        import threading
+
+        def reaper():
+            started = time.time()
+            while True:
+                time.sleep(min(15, max(1, idle_exit / 2)))
+                run = current_run(root)
+                if run and not (run / "finished").exists():
+                    continue
+                since = (run / "finished").stat().st_mtime if run else started
+                if time.time() - max(since, started) > idle_exit:
+                    server.shutdown()
+                    return
+
+        threading.Thread(target=reaper, daemon=True).start()
+    import signal
+
+    def stop(*_):
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, stop)  # clean up server.json when stopped with kill too
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        try:
+            if json.loads(info_file.read_text()).get("pid") == os.getpid():
+                info_file.unlink()
+        except Exception:
+            pass
 
 
 def main(argv):
@@ -474,8 +607,9 @@ def main(argv):
         cmd_finish(status)
     elif cmd == "serve":
         repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
-        port = int(rest[rest.index("--port") + 1]) if "--port" in rest else 4787
-        cmd_serve(repo, port)
+        port = int(rest[rest.index("--port") + 1]) if "--port" in rest else DEFAULT_PORT
+        idle = int(rest[rest.index("--idle-exit") + 1]) if "--idle-exit" in rest else 0
+        cmd_serve(repo, port, "--opened-by-claude" in rest, idle)
     elif cmd == "watch":
         repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
         color = "--no-color" not in rest and sys.stdout.isatty()

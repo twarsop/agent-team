@@ -369,8 +369,8 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
     print("  Execute: claude --agent governor" + (" (now the default)" if set_agent else "")
           + ', then "Execute the plan at .agent-team/plans/<plan>.md"')
     print("  Plans are saved in <repo>/.agent-team/plans/ as YYYY-MM-DD-HHMM-<slug>.md; the governor requires one.")
-    print("  Watch:   agent-team watch (terminal) or agent-team watch --web (browser)")
-    print("  Desktop app: /agent-team-run opens the board in the Browser pane and starts the governor")
+    print("  Board:   opens by itself when the governor starts a run (browser tab, tmux pane,")
+    print("           or the desktop app's Browser pane via /agent-team-run)")
     if mode == "global":
         print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
         print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")
