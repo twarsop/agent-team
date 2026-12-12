@@ -117,7 +117,12 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 ## Watch a run live
 
-The board opens by itself as soon as the governor starts a run. There's nothing extra to run:
+The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
+  <img alt="The live board partway through a run: wave 1 done (U2 passed on its second round), wave 2 done, and the Opus final review running" src="docs/images/board-light.png">
+</picture>
 
 | Where you're running | Where the board appears |
 |---|---|
