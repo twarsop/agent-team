@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
 """Validate an agent-team plan (format agent-team-plan/1).
 
-Usage: python3 validate_plan.py <plan.md> [--ready]
+Usage: python3 validate_plan.py <plan.md> [--ready] [--write-diagram]
 
---ready also requires `Status: ready`. Exit code 0 = valid, 1 = errors, 2 = usage.
+--ready          also requires `Status: ready` and an up-to-date Execution diagram.
+--write-diagram  (re)generates the plan's Execution diagram from its Units, writes
+                 it into the file, then validates.
+Exit code 0 = valid, 1 = errors, 2 = usage.
 Standard library only; Python 3.8+.
 """
 import os
@@ -22,6 +25,9 @@ FIELD = re.compile(r"^-\s+([A-Za-z ]+?)\s*:\s*(.*)$")
 ITEM = re.compile(r"^\s*-\s+([a-z0-9]+)\s*:\s*(.*)$")
 TAGS = re.compile(r"^\[([^\]]*)\]\s*")
 RUN_ITEM = re.compile(r"`[^`]+`\s*(→|->)\s*\S")
+DIAGRAM_SECTION = "Execution diagram"
+DIAGRAM_NOTE = "<!-- Generated from the Units section by validate_plan.py --write-diagram. Don't edit by hand. -->"
+DIAGRAM_HINT = "run validate_plan.py <plan> --write-diagram"
 PLAN_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$")
 
 
@@ -232,6 +238,14 @@ def validate(text, require_ready=False):
         if ac not in tagged:
             errors.append(f"{ac} has no verification item tagged [{ac}]")
 
+    diagram = build_diagram(by_id.values())
+    if DIAGRAM_SECTION in sections:
+        m = re.search(r"```mermaid\n(.*?)\n```", "\n".join(sections[DIAGRAM_SECTION]), re.S)
+        if not m or m.group(1).strip() != diagram.strip():
+            errors.append(f"Execution diagram is out of date with the Units: {DIAGRAM_HINT}")
+    elif require_ready:
+        errors.append(f"missing section '## {DIAGRAM_SECTION}': {DIAGRAM_HINT}")
+
     waves = sorted({u["wave"] for u in by_id.values() if u["wave"] is not None})
     summary = {
         "status": status,
@@ -239,8 +253,63 @@ def validate(text, require_ready=False):
         "units": len(by_id),
         "waves": {w: [u["id"] for u in by_id.values() if u["wave"] == w] for w in waves},
         "verification_items": sum(len(u["items"]) for u in by_id.values()) + len(final_items),
+        "diagram": diagram,
     }
     return errors, warnings, summary
+
+
+def _label(text):
+    return text.replace('"', "#quot;").replace("<", "#lt;").replace(">", "#gt;")
+
+
+def _unit_order(u):
+    return int(u["id"][1:])
+
+
+def build_diagram(units):
+    """Mermaid flowchart of the plan: a box per wave, its units inside, and an
+    arrow for each dependency, ending in the final review."""
+    units = sorted((u for u in units if u.get("wave") is not None), key=_unit_order)
+    ids = {u["id"] for u in units}
+    waves = sorted({u["wave"] for u in units})
+    lines = ["flowchart LR"]
+    for w in waves:
+        lines.append(f'    subgraph W{w}["Wave {w}"]')
+        for u in units:
+            if u["wave"] == w:
+                covers = ", ".join(u.get("covers") or []) or "no criteria"
+                lines.append(f'        {u["id"]}["<b>{u["id"]}</b> {_label(u["name"])}<br/>{covers}"]')
+        lines.append("    end")
+    lines.append('    FINAL(["Final review"])')
+    linked = set()
+    for u in units:
+        for d in u.get("deps") or []:
+            if d in ids:
+                lines.append(f"    {d} --> {u['id']}")
+                linked.add((next(x["wave"] for x in units if x["id"] == d), u["wave"]))
+    for a, b in zip(waves, waves[1:]):
+        if (a, b) not in linked:
+            lines.append(f"    W{a} ~~~ W{b}")
+    if waves:
+        lines.append(f"    W{waves[-1]} --> FINAL")
+    lines.append("    classDef unit fill:#E1F5EE,stroke:#0F6E56,color:#04342C")
+    lines.append("    classDef final fill:#EEEDFE,stroke:#534AB7,color:#26215C")
+    if units:
+        lines.append("    class " + ",".join(u["id"] for u in units) + " unit")
+    lines.append("    class FINAL final")
+    return "\n".join(lines)
+
+
+def write_diagram(text, diagram):
+    """Insert or replace the Execution diagram section (before ## Units)."""
+    block = f"## {DIAGRAM_SECTION}\n{DIAGRAM_NOTE}\n\n```mermaid\n{diagram}\n```\n\n"
+    m = re.search(rf"^## {DIAGRAM_SECTION}\n.*?(?=^## |\Z)", text, re.S | re.M)
+    if m:
+        return text[:m.start()] + block + text[m.end():]
+    m = re.search(r"^## Units\n", text, re.M)
+    if not m:
+        return text.rstrip("\n") + "\n\n" + block
+    return text[:m.start()] + block + text[m.start():]
 
 
 def check_name(path):
@@ -261,6 +330,14 @@ def main(argv):
     except OSError as e:
         print(f"can't read plan: {e}")
         return 2
+    if "--write-diagram" in argv:
+        _, _, s = validate(text)
+        new = write_diagram(text, s["diagram"])
+        if new != text:
+            with open(args[0], "w", encoding="utf-8") as f:
+                f.write(new)
+            print("Execution diagram written.")
+        text = new
     errors, warnings, s = validate(text, require_ready="--ready" in argv)
     warnings += check_name(args[0])
     for w in warnings:

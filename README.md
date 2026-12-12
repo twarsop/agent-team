@@ -62,7 +62,9 @@ A unit passes only when all of its `run` items succeed and its reviewer passes i
 **Create a plan**
 
 - Type `/agent-team-plan` (in the terminal or the desktop app's Code tab) and describe the work, or ask Claude Code to "plan this for the agent team: …".
-- **Check any plan,** including one written by hand: `agent-team validate-plan <plan.md> [--ready]`, or `python3 .agent-team/validate_plan.py <plan.md>` inside a target repo.
+- **Check any plan,** including one written by hand: `agent-team validate-plan <plan.md> [--ready] [--write-diagram]`, or `python3 .agent-team/validate_plan.py <plan.md>` inside a target repo.
+
+**Every plan includes an Execution diagram**: a Mermaid flowchart of the waves, the units in each and the dependencies between them, ending in the final review. It's generated from the plan's units by `validate_plan.py --write-diagram` rather than drawn by hand, so it always matches the plan, and the validator rejects a ready plan whose diagram is missing or out of date. It renders on GitHub, and the governor shows it when it starts a run.
 
 See `planner/plan-format.md` for the full format and rules, and `planner/2026-12-11-1030-password-reset.md` for a complete example.
 

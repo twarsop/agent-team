@@ -38,7 +38,7 @@ Use the plan's units, waves, file ownership and dependencies exactly as written.
 - One implementer per unit, at most {{max_parallel}} running at once. Queue the rest.
 - One tester and one unit reviewer per unit.
 
-When you start, show the user each wave and how many agents it will use, then carry on without waiting unless they asked to approve first.
+When you start, show the user the plan's Execution diagram and how many agents each wave will use, then carry on without waiting unless they asked to approve first.
 
 ## 3. Brief
 

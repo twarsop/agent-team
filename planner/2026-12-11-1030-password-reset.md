@@ -34,6 +34,28 @@ Let users who've forgotten their password reset it with a single-use link sent b
 - strictness: lint, typecheck and the full suite must pass; no excluded failures
 - coverage: a test for every criterion, including its error cases
 
+## Execution diagram
+<!-- Generated from the Units section by validate_plan.py --write-diagram. Don't edit by hand. -->
+
+```mermaid
+flowchart LR
+    subgraph W1["Wave 1"]
+        U1["<b>U1</b> Reset token service<br/>AC-3"]
+        U2["<b>U2</b> Rate limiter for reset requests<br/>AC-5"]
+    end
+    subgraph W2["Wave 2"]
+        U3["<b>U3</b> Reset endpoints<br/>AC-1, AC-2, AC-4, AC-5"]
+    end
+    FINAL(["Final review"])
+    U1 --> U3
+    U2 --> U3
+    W2 --> FINAL
+    classDef unit fill:#E1F5EE,stroke:#0F6E56,color:#04342C
+    classDef final fill:#EEEDFE,stroke:#534AB7,color:#26215C
+    class U1,U2,U3 unit
+    class FINAL final
+```
+
 ## Units
 
 ### U1: Reset token service

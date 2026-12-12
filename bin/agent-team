@@ -8,7 +8,7 @@ Usage:
   agent-team rebuild                rebuild the global install from this checkout
   agent-team uninstall (--global | <repo>) [--dry-run]
   agent-team status (--global | <repo>)
-  agent-team validate-plan <plan.md> [--ready]
+  agent-team validate-plan <plan.md> [--ready] [--write-diagram]
 
 The global install (recommended) puts one copy in ~/.claude, so every
 repository uses the same version. Per-repo installs are optional, for teams that
@@ -423,7 +423,8 @@ def cmd_status(args):
 def cmd_validate_plan(args):
     import runpy
     mod = runpy.run_path(str(ROOT / "planner/validate_plan.py"))
-    sys.exit(mod["main"]([args.plan] + (["--ready"] if args.ready else [])))
+    flags = (["--ready"] if args.ready else []) + (["--write-diagram"] if args.write_diagram else [])
+    sys.exit(mod["main"]([args.plan] + flags))
 
 
 def main():
@@ -460,7 +461,8 @@ def main():
 
     v = sp.add_parser("validate-plan", help="check a plan file against the plan format")
     v.add_argument("plan")
-    v.add_argument("--ready", action="store_true", help="also require Status: ready")
+    v.add_argument("--ready", action="store_true", help="also require Status: ready and an up-to-date diagram")
+    v.add_argument("--write-diagram", action="store_true", help="generate the Execution diagram into the plan first")
     v.set_defaults(func=cmd_validate_plan)
 
     args = ap.parse_args()

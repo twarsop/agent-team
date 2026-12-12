@@ -7,7 +7,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-validate = runpy.run_path(str(ROOT / "planner/validate_plan.py"))["validate"]
+MOD = runpy.run_path(str(ROOT / "planner/validate_plan.py"))
+validate, write_diagram = MOD["validate"], MOD["write_diagram"]
 EXAMPLE = (ROOT / "planner/2026-12-11-1030-password-reset.md").read_text()
 
 
@@ -54,6 +55,31 @@ class ValidatorTests(unittest.TestCase):
     def test_tag_outside_unit_covers(self):
         text = EXAMPLE.replace("  - check: [AC-5] emails are normalised", "  - check: [AC-1] emails are normalised")
         self.assertIn("U2: verify item tags AC-1, which this unit doesn't Cover", errors_for(text))
+
+    def test_diagram_matches_units(self):
+        _, _, s = validate(EXAMPLE)
+        self.assertIn("U1 --> U3", s["diagram"])
+        self.assertIn('subgraph W2["Wave 2"]', s["diagram"])
+        renamed = EXAMPLE.replace("### U2: Rate limiter for reset requests", "### U2: Rate limiter")
+        self.assertTrue(any("Execution diagram is out of date" in e for e in errors_for(renamed)))
+
+    def test_write_diagram_inserts_and_is_idempotent(self):
+        start = EXAMPLE.index("## Execution diagram")
+        end = EXAMPLE.index("## Units")
+        bare = EXAMPLE[:start] + EXAMPLE[end:]
+        self.assertEqual(errors_for(bare), [])  # optional while drafting
+        self.assertTrue(any("missing section '## Execution diagram'" in e for e in errors_for(bare, ready=True)))
+        once = write_diagram(bare, validate(bare)[2]["diagram"])
+        self.assertLess(once.index("## Execution diagram"), once.index("## Units"))
+        self.assertEqual(errors_for(once, ready=True), [])
+        self.assertEqual(write_diagram(once, validate(once)[2]["diagram"]), once)
+
+    def test_diagram_escapes_labels_and_keeps_wave_order(self):
+        text = EXAMPLE.replace("### U2: Rate limiter for reset requests", '### U2: "Rate" <limiter>')
+        d = validate(text)[2]["diagram"]
+        self.assertIn("#quot;Rate#quot; #lt;limiter#gt;", d)
+        no_deps = EXAMPLE.replace("- Depends on: U1, U2", "- Depends on: none")
+        self.assertIn("W1 ~~~ W2", validate(no_deps)[2]["diagram"])
 
     def test_verification_approach_required(self):
         start = EXAMPLE.index("## Verification approach")

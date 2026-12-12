@@ -38,6 +38,13 @@ Format: agent-team-plan/1
 - strictness: <lint, typecheck and full-suite requirements; any excluded baseline failures>
 - coverage: <expectations, e.g. a test for every criterion including error cases>
 
+## Execution diagram
+<!-- Generated from the Units section by validate_plan.py --write-diagram. Don't edit by hand. -->
+
+```mermaid
+<generated: one box per wave, its units, dependency arrows, then the final review>
+```
+
 ## Units
 
 ### U1: <short name>
@@ -71,6 +78,10 @@ Format: agent-team-plan/1
 
 The planner agrees this section with the user before writing any verification items. It's the general policy for verifying the work, and testers and reviewers receive it in every brief. Use the topics in the template, one line each, and leave out any that don't apply.
 
+## Execution diagram
+
+A Mermaid flowchart of the units and waves, generated from the Units section by `validate_plan.py <plan> --write-diagram`. Don't draw it by hand: regenerate it whenever units, waves or dependencies change. GitHub and most editors render it as a picture.
+
 ## Verification item types
 
 | Type | Who uses it | What it is |
@@ -94,5 +105,6 @@ Use `[AC-n]` or `[AC-n, AC-m]` at the start of an item to say which acceptance c
 8. Units in the same wave don't own the same or overlapping paths.
 9. Every acceptance criterion is covered by at least one unit and tagged by at least one verification item.
 10. Final verification has at least one `run` item, and its tags refer to existing criteria.
+11. If there's an Execution diagram, it matches what `--write-diagram` would generate from the Units. With `--ready`, the diagram is required.
 
 Warnings, which don't fail validation: a unit with no `test` items, or a missing Risks section.
