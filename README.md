@@ -24,7 +24,7 @@ Options: `--default-governor` makes the governor Claude Code's default agent, an
 
 ## 1. Plan
 
-The `agent-team-plan` skill runs five step skills in order and writes a plan to `.agent-team/plans/<slug>.md`. That plan is the governor's required input.
+The `agent-team-plan` skill runs five step skills in order and writes a plan into the `plans/` folder of the repository you're working in, named `YYYY-MM-DD-HHMM-<slug>.md` (for example `plans/2026-12-12-1845-password-reset.md`). Plans are project documentation, so they're committed with the code, and the date-time prefix keeps them in the order they were created. The plan is the governor's required input.
 
 ```mermaid
 flowchart LR
@@ -58,10 +58,10 @@ A unit passes only when all of its `run` items succeed and its reviewer passes i
 
 **Create a plan**
 
-- Use `/agent-team-plan`, or ask Claude Code to "plan this for the agent team: …".
+- Type `/agent-team-plan` (in the terminal or the desktop app's Code tab) and describe the work, or ask Claude Code to "plan this for the agent team: …".
 - **Check any plan,** including one written by hand: `agent-team validate-plan <plan.md> [--ready]`, or `python3 .agent-team/validate_plan.py <plan.md>` inside a target repo.
 
-See `planner/plan-format.md` for the full format and rules, and `planner/example-plan.md` for a complete example.
+See `planner/plan-format.md` for the full format and rules, and `planner/2026-12-11-1030-password-reset.md` for a complete example.
 
 ## 2. Execute
 
@@ -103,7 +103,10 @@ flowchart TD
 
 **Run it**
 
-Start Claude Code with `claude --agent governor`, then say "Execute the plan at `.agent-team/plans/<slug>.md`". With `--default-governor`, a plain `claude` is enough.
+- **Terminal:** start Claude Code with `claude --agent governor`, then say "Execute the plan at `plans/<plan>.md`". With `--default-governor`, a plain `claude` is enough.
+- **Desktop app (Code tab):** in a local session, say "Use the governor agent to execute the plan at `plans/<plan>.md`". The governor runs as a subagent and starts the workers under it. If it needs an answer from you partway through, it stops and asks in its report; reply and ask it to carry on.
+
+Cloud sessions don't read `~/.claude`, so use a local session for both planning and execution.
 
 Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. Reviewers are read-only and workers can't start other agents; both are enforced through each agent's tool list.
 

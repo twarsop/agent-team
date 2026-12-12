@@ -16,6 +16,7 @@ description: Step 5 of the agent-team planner. Validates the plan file, fixes pr
    - a summary of units per wave, the number of acceptance criteria and the number of verification items
    - any open questions they should answer first
    - how to run it: `claude --agent governor`, then "Execute the plan at `<plan-file>`"
+   - a reminder that the plan is a new file in the repo, ready to commit with a message like `Add plan: <title>`. Don't commit it yourself.
 
 ## Done when
 

@@ -8,7 +8,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 validate = runpy.run_path(str(ROOT / "planner/validate_plan.py"))["validate"]
-EXAMPLE = (ROOT / "planner/example-plan.md").read_text()
+EXAMPLE = (ROOT / "planner/2026-12-11-1030-password-reset.md").read_text()
 
 
 def errors_for(text, ready=False):
@@ -63,12 +63,14 @@ class ValidatorTests(unittest.TestCase):
 
     def test_cli_exit_codes(self):
         cli = [sys.executable, str(ROOT / "bin/agent-team"), "validate-plan"]
-        ok = subprocess.run(cli + [str(ROOT / "planner/example-plan.md"), "--ready"], capture_output=True, text=True)
+        ok = subprocess.run(cli + [str(ROOT / "planner/2026-12-11-1030-password-reset.md"), "--ready"], capture_output=True, text=True)
         self.assertEqual(ok.returncode, 0, ok.stdout)
+        self.assertNotIn("file name", ok.stdout)
         with tempfile.NamedTemporaryFile("w", suffix=".md", delete=False) as f:
             f.write(EXAMPLE.replace("Format: agent-team-plan/1", ""))
         bad = subprocess.run(cli + [f.name], capture_output=True, text=True)
         self.assertEqual(bad.returncode, 1)
+        self.assertIn("doesn't follow YYYY-MM-DD-HHMM-<slug>.md", bad.stdout)
         Path(f.name).unlink()
 
 

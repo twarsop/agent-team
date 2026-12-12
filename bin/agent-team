@@ -175,7 +175,7 @@ def planned_files(ctx):
 
     # Planner: support files plus skills.
     files[f"{STATE_DIR}/plan-format.md"] = header() + "\n\n" + (ROOT / "planner/plan-format.md").read_text()
-    files[f"{STATE_DIR}/example-plan.md"] = header() + "\n\n" + (ROOT / "planner/example-plan.md").read_text()
+    files[f"{STATE_DIR}/example-plan.md"] = header() + "\n\n" + (ROOT / "planner/2026-12-11-1030-password-reset.md").read_text()
     shebang, rest = (ROOT / "planner/validate_plan.py").read_text().split("\n", 1)
     files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n{header('hash')}\n{rest}"
     for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
@@ -316,8 +316,8 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
         print("  Note: there's also a global install. Claude Code prefers these repo-level copies here.")
     print("  Plan:    /agent-team-plan")
     print("  Execute: claude --agent governor" + (" (now the default)" if set_agent else "")
-          + ', then "Execute the plan at .agent-team/plans/<name>.md"')
-    print("  Plans go in <repo>/.agent-team/plans/; the governor requires one.")
+          + ', then "Execute the plan at plans/<plan>.md"')
+    print("  Plans are saved in <repo>/plans/ as YYYY-MM-DD-HHMM-<slug>.md; the governor requires one.")
     if mode == "global":
         print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
         print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")

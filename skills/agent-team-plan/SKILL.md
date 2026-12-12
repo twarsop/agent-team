@@ -1,6 +1,6 @@
 ---
 name: agent-team-plan
-description: Plan a development task for the agent team. Produces a validated plan file (scope, acceptance criteria, units and waves, verification steps) at .agent-team/plans/<slug>.md for the governor to run. Use when the user asks to plan work for the agent team or governor, or to "make an agent-team plan". Don't use it to do the work itself.
+description: Plan a development task for the agent team. Produces a validated plan file (scope, acceptance criteria, units and waves, verification steps) in the repository's plans/ folder for the governor to run. Use when the user asks to plan work for the agent team or governor, or to "make an agent-team plan". Don't use it to do the work itself.
 ---
 
 # Agent team planner
@@ -21,7 +21,9 @@ Run these skills in order. Each one fills in its part of the plan file.
 
 ## Rules
 
-- In step 1, create `.agent-team/plans/<slug>.md` from the template with `Status: draft`. The slug is a short kebab-case version of the title.
+- In step 1, create the plan file from the template with `Status: draft`, in a `plans/` folder at the root of the repository you're planning (create the folder if needed). Plans are project documentation and live with the code.
+- Name it `YYYY-MM-DD-HHMM-<slug>.md`, using the current local date and time (run `date +%Y-%m-%d-%H%M`) and a short kebab-case slug of the title, for example `plans/2026-12-12-1845-password-reset.md`. The prefix makes plans list in the order they were created.
+- Never rename or overwrite an existing plan. Reworking an old plan means a new file.
 - Only `plan-scope` talks to the user, unless a later step finds something only the user can decide. Then ask one focused question.
 - If a later step shows an earlier part is wrong, such as an acceptance criterion that can't be verified or a unit that's too big, go back and fix it in the step that owns it.
 - Keep the headings and line prefixes exactly as in the format, because the validator parses them.

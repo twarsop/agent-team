@@ -6,6 +6,7 @@ Usage: python3 validate_plan.py <plan.md> [--ready]
 --ready also requires `Status: ready`. Exit code 0 = valid, 1 = errors, 2 = usage.
 Standard library only; Python 3.8+.
 """
+import os
 import re
 import sys
 
@@ -21,6 +22,7 @@ FIELD = re.compile(r"^-\s+([A-Za-z ]+?)\s*:\s*(.*)$")
 ITEM = re.compile(r"^\s*-\s+([a-z0-9]+)\s*:\s*(.*)$")
 TAGS = re.compile(r"^\[([^\]]*)\]\s*")
 RUN_ITEM = re.compile(r"`[^`]+`\s*(→|->)\s*\S")
+PLAN_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}-\d{4}-[a-z0-9]+(-[a-z0-9]+)*\.md$")
 
 
 def split_sections(text):
@@ -238,6 +240,14 @@ def validate(text, require_ready=False):
     return errors, warnings, summary
 
 
+def check_name(path):
+    """Plans are named YYYY-MM-DD-HHMM-<slug>.md so they list in creation order."""
+    name = os.path.basename(path)
+    if PLAN_NAME.match(name):
+        return []
+    return [f"file name {name!r} doesn't follow YYYY-MM-DD-HHMM-<slug>.md"]
+
+
 def main(argv):
     args = [a for a in argv if not a.startswith("--")]
     if len(args) != 1:
@@ -249,6 +259,7 @@ def main(argv):
         print(f"can't read plan: {e}")
         return 2
     errors, warnings, s = validate(text, require_ready="--ready" in argv)
+    warnings += check_name(args[0])
     for w in warnings:
         print(f"warning: {w}")
     if errors:
