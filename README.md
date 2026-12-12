@@ -129,7 +129,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
 
-![The live board during a run: overview stats for time, units, agents, issues, tokens and plan usage; token use per model; wave 1 done, and U3 on its first fix round with an open blocker and major](docs/images/board.png)
+![The live board during a run: overview stats for time, units, agents, issues, tokens and plan usage; token use per model; wave 1 done, and U3 on its first fix round with an open blocker and major](docs/images/live-board.png)
 
 | Where you're running | Where the board appears |
 |---|---|
