@@ -55,6 +55,13 @@ class ValidatorTests(unittest.TestCase):
         text = EXAMPLE.replace("  - check: [AC-5] emails are normalised", "  - check: [AC-1] emails are normalised")
         self.assertIn("U2: verify item tags AC-1, which this unit doesn't Cover", errors_for(text))
 
+    def test_verification_approach_required(self):
+        start = EXAMPLE.index("## Verification approach")
+        end = EXAMPLE.index("## Units")
+        self.assertIn("missing section '## Verification approach'", errors_for(EXAMPLE[:start] + EXAMPLE[end:]))
+        empty = EXAMPLE[:start] + "## Verification approach\n\n" + EXAMPLE[end:]
+        self.assertIn("Verification approach has no '- topic: decision' lines", errors_for(empty))
+
     def test_missing_fields_and_sections(self):
         text = EXAMPLE.replace("- Brief: Add middleware", "- Notes: Add middleware")
         self.assertIn("U2: missing '- Brief:'", errors_for(text))

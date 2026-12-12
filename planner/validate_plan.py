@@ -13,7 +13,7 @@ import sys
 FORMAT = "agent-team-plan/1"
 UNIT_KINDS = {"run", "test", "check"}
 FINAL_KINDS = {"run", "test", "check", "e2e"}
-REQUIRED_SECTIONS = ["Goal", "Acceptance criteria", "Units", "Final verification"]
+REQUIRED_SECTIONS = ["Goal", "Acceptance criteria", "Verification approach", "Units", "Final verification"]
 UNIT_FIELDS = ["Wave", "Owns", "Depends on", "Covers", "Brief", "Verify"]
 
 AC_LINE = re.compile(r"^-\s+(AC-\d+)\s*:\s*(.+)$")
@@ -106,6 +106,9 @@ def validate(text, require_ready=False):
     for name in REQUIRED_SECTIONS:
         if name not in sections:
             errors.append(f"missing section '## {name}'")
+    if "Verification approach" in sections and not any(
+            l.strip().startswith("- ") for l in sections["Verification approach"]):
+        errors.append("Verification approach has no '- topic: decision' lines")
     if "Risks and open questions" not in sections:
         warnings.append("no '## Risks and open questions' section")
 

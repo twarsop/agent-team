@@ -29,6 +29,15 @@ Format: agent-team-plan/1
 - typecheck: `<command>`
 - conventions: <short notes, including the closest existing example to copy>
 
+## Verification approach
+- levels: <which mix of unit, integration and e2e tests, and where>
+- tools: <test framework and commands; whether new test dependencies are allowed>
+- environment: <what's available when tests run, and what must be mocked or faked>
+- hard-to-test: <how UI, external services, time, randomness or performance are verified, or `none`>
+- manual: <manual checks the user will do, or `none`>
+- strictness: <lint, typecheck and full-suite requirements; any excluded baseline failures>
+- coverage: <expectations, e.g. a test for every criterion including error cases>
+
 ## Units
 
 ### U1: <short name>
@@ -58,13 +67,17 @@ Format: agent-team-plan/1
 - <baseline failures, assumptions, decisions the user may need to make>
 ```
 
+## Verification approach
+
+The planner agrees this section with the user before writing any verification items. It's the general policy for verifying the work, and testers and reviewers receive it in every brief. Use the topics in the template, one line each, and leave out any that don't apply.
+
 ## Verification item types
 
 | Type | Who uses it | What it is |
 |---|---|---|
 | `run` | tester, reviewers | A command and its concrete expected result. Pass or fail, no judgement. |
 | `test` | tester | A behaviour to turn into an automated test. |
-| `check` | unit reviewer, final reviewer | Something confirmed by reading the code. |
+| `check` | unit reviewer, final reviewer | Something confirmed by reading the code. Start it with `manual:` for a check the user does by hand; agents report these rather than doing them. |
 | `e2e` | final reviewer | An end-to-end scenario across units (final verification only). |
 
 Use `[AC-n]` or `[AC-n, AC-m]` at the start of an item to say which acceptance criteria it verifies. Prefer `run` items, then `test`, then `check`: the more an item can be checked by machine, the less it depends on judgement.
@@ -72,7 +85,7 @@ Use `[AC-n]` or `[AC-n, AC-m]` at the start of an item to say which acceptance c
 ## Rules (checked by `validate_plan.py`)
 
 1. `Format: agent-team-plan/1`, and `Status:` is `draft` or `ready`.
-2. The Goal, Acceptance criteria, Units and Final verification sections exist.
+2. The Goal, Acceptance criteria, Verification approach, Units and Final verification sections exist, and Verification approach has at least one `- ` line.
 3. Acceptance criteria are written `- AC-n: text` and their IDs are unique.
 4. Every unit (`### Un: name`) has Wave, Owns, Depends on, Covers, Brief and Verify. Wave is a whole number of 1 or more.
 5. Every unit has at least one `run` item. Each item is `run`, `test` or `check`. Every `run` item has a backticked command and an expected result after `→` or `->`.

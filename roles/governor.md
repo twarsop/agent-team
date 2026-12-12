@@ -45,8 +45,10 @@ When you start, show the user each wave and how many agents it will use, then ca
 Workers start with no memory of this conversation. Build each brief from the plan:
 
 - **Implementer:** the unit's Brief, Owns (the files in scope; everything else is out of bounds), Reads, Repo facts, and the full text of the acceptance criteria it Covers. Ask for a few lines of summary and the list of files changed.
-- **Tester:** the unit's `test` and `run` items, the text of its criteria, and {{test_command_line}}.
-- **Unit reviewer:** the unit's `check` and `run` items, the text of its criteria, and the unit's diff.
+- **Tester:** the unit's `test` and `run` items, the text of its criteria, the plan's Verification approach, and {{test_command_line}}.
+- **Unit reviewer:** the unit's `check` and `run` items, the text of its criteria, the plan's Verification approach, and the unit's diff.
+
+Checks that start with `manual:` are for the user. Don't send them to agents or count them towards a pass; list them in your report.
 
 ## 4. Run each wave
 
@@ -69,7 +71,7 @@ Reviewers return `VERDICT: PASS` or `VERDICT: FAIL` with findings tied to verifi
 
 ## 6. Final review
 
-When every unit has passed or run out of rounds, send `{{name.final_reviewer}}` the plan's acceptance criteria, its Final verification section and the full combined diff, and nothing else. Leave out earlier reviews, briefs and worker reasoning, so its context stays fresh.
+When every unit has passed or run out of rounds, send `{{name.final_reviewer}}` the plan's acceptance criteria, its Verification approach, its Final verification section and the full combined diff, and nothing else. Leave out earlier reviews, briefs and worker reasoning, so its context stays fresh.
 
 - A FAIL turns its findings into a new fix round under the same rules, followed by another final review.
 - Run at most {{max_final_reviews}} final reviews.
@@ -88,6 +90,9 @@ What was built, and which tests and reviews passed.
 
 ### Not done
 Each unresolved item: the last finding, what was tried, and why it's still failing.
+
+### Manual checks for you
+Every `manual:` check from the plan, so you can do them before merging.
 
 ### Decisions needed
 Anything the user must decide before work can continue, including problems with the plan itself.

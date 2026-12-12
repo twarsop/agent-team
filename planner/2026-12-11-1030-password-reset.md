@@ -25,6 +25,15 @@ Let users who've forgotten their password reset it with a single-use link sent b
 - typecheck: `npm run typecheck`
 - conventions: Express routers in `src/routes/`, services in `src/services/`, Jest tests next to the code as `*.test.ts`. Copy the structure of `src/routes/verify-email.ts`.
 
+## Verification approach
+- levels: unit tests for the token service and rate limiter; integration tests for the endpoints with Supertest; one e2e flow for the full reset
+- tools: Jest and Supertest, already in the repo; no new test dependencies
+- environment: tests use the Postgres test container (`docker compose up -d db`); the mailer is faked, with no real emails sent
+- hard-to-test: token expiry uses Jest fake timers rather than real waiting
+- manual: check the reset email renders correctly in Gmail and Outlook
+- strictness: lint, typecheck and the full suite must pass; no excluded failures
+- coverage: a test for every criterion, including its error cases
+
 ## Units
 
 ### U1: Reset token service
@@ -74,6 +83,7 @@ Let users who've forgotten their password reset it with a single-use link sent b
 - run: `npm run build` → exits 0
 - e2e: [AC-1, AC-3, AC-4] request a reset, follow the emailed link, set a new password, log in with it; reusing the link fails
 - check: U3 uses U1's and U2's interfaces as defined, with no duplicated token or rate-limit logic
+- check: manual: [AC-1] the reset email renders correctly in Gmail and Outlook
 
 ## Risks and open questions
 - The mailer has no test double yet; U3 may need to add a small one.

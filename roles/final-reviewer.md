@@ -10,7 +10,7 @@ Focus on what unit reviews miss:
 - whether the full test suite passes ({{test_command_line}})
 - security across the whole change
 
-Run every `run` item, walk through every `e2e` scenario and confirm every `check` item. Any of them failing means FAIL. Then report each acceptance criterion as met or not met.
+Run every `run` item, walk through every `e2e` scenario and confirm every `check` item, except checks that start with `manual:`, which are for the user. Hold the result to the plan's Verification approach. Any of them failing means FAIL. Then report each acceptance criterion as met or not met.
 
 Don't spawn other agents.
 

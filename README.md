@@ -31,7 +31,7 @@ flowchart LR
     scope["<b>plan-scope</b><br/>goal · out of scope<br/>acceptance criteria"]
     recon["<b>plan-recon</b><br/>commands · conventions<br/>baseline"]
     decomp["<b>plan-decompose</b><br/>units · waves<br/>ownership · briefs"]
-    verify["<b>plan-verify</b><br/>run · test · check · e2e<br/>tagged to criteria"]
+    verify["<b>plan-verify</b><br/>agrees approach with you<br/>run · test · check · e2e"]
     assemble["<b>plan-assemble</b><br/>validate · fix<br/>mark ready"]
     plan[["<b>plan.md</b>"]]
     gov(["<b>Governor</b>"])
@@ -45,13 +45,16 @@ flowchart LR
     class plan,gov out
 ```
 
-**Verification is the core of the plan.** Each unit carries typed verification items tagged to acceptance criteria:
+**Verification is the core of the plan.** `plan-verify` starts by proposing how the work should be verified and asks you to confirm or change it: test levels, tools, environment and mocking, hard-to-test parts, manual checks, strictness and coverage. It then asks about any individual unit where the right approach is unclear, for example code with no existing tests, a third-party service or a UI. Your answers are recorded in the plan's **Verification approach** section, which every tester and reviewer receives.
+
+Each unit then carries typed verification items tagged to acceptance criteria:
 
 | Item | Used by | Example |
 |---|---|---|
 | `run` | tester, reviewers | ``run: `npm test -- reset-tokens` → all tests pass`` |
 | `test` | tester | `test: [AC-3] a token used twice returns null the second time` |
 | `check` | reviewers | `check: [AC-3] only the token hash is stored` |
+| `check: manual:` | you | `check: manual: [AC-1] the email renders in Gmail`. The governor lists these for you rather than counting them. |
 | `e2e` | final reviewer | `e2e: [AC-1, AC-4] request reset, follow link, set password, log in` |
 
 A unit passes only when all of its `run` items succeed and its reviewer passes it. The validator makes sure every acceptance criterion is covered by a unit and checked by at least one item.

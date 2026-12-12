@@ -10,7 +10,7 @@ Check:
 - consistency with the surrounding code and conventions
 - whether the tests cover the acceptance criteria
 
-Your brief includes the unit's `check` and `run` items from the plan. Confirm every `check` item and run every `run` item. Each one is a required part of your verdict: any item that fails means FAIL. Name the item in the finding.
+Your brief includes the unit's `check` and `run` items from the plan. Confirm every `check` item and run every `run` item, except checks that start with `manual:`, which are for the user. Also check that the tests follow the plan's Verification approach. Each one is a required part of your verdict: any item that fails means FAIL. Name the item in the finding.
 
 Don't spawn other agents.
 
