@@ -21,6 +21,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 UNIT_RE = re.compile(r"^\s*Unit:\s*(U\d+(?:-fix\d+)?|FINAL)\b", re.M | re.I)
 UNIT_FALLBACK_RE = re.compile(r"\b(U\d+(?:-fix\d+)?)\b")
+ISSUE_RE = re.compile(r"^\s*[-*]\s*\[(blocker|major|minor)\]", re.M | re.I)
 VERDICT_RE = re.compile(r"^\s*(VERDICT|RESULT|STATUS)\s*:\s*(PASS|FAIL|DONE|BLOCKED)\b", re.M | re.I)
 
 
@@ -55,6 +56,15 @@ def parse_unit(prompt, description):
 def parse_verdict(text):
     m = VERDICT_RE.search(text or "")
     return m.group(2).upper() if m else None
+
+
+def parse_issues(text):
+    """Count a reviewer's findings by severity, from lines like `- [major] file:line ...`."""
+    counts = {}
+    for m in ISSUE_RE.finditer(text or ""):
+        sev = m.group(1).lower()
+        counts[sev] = counts.get(sev, 0) + 1
+    return counts or None
 
 
 def response_text(resp):
@@ -134,6 +144,7 @@ def handle(data):
                 "agent": agent_key(resp.get("agentId")),
                 "resolved": resp.get("resolvedModel"),
                 "verdict": parse_verdict(response_text(resp)),
+                "issues": parse_issues(response_text(resp)),
                 "ms": resp.get("totalDurationMs"),
                 "path": subagent_transcript(data, resp.get("agentId")),
                 # Usage of the final request only: a fallback if the transcript can't be read.
@@ -155,6 +166,7 @@ def handle(data):
             "e": "agent_stop",
             "agent": agent_key(data.get("agent_id")),
             "verdict": parse_verdict(data.get("last_assistant_message")),
+            "issues": parse_issues(data.get("last_assistant_message")),
             "path": os.path.expanduser(path) if path else subagent_transcript(data, data.get("agent_id")),
         })
 

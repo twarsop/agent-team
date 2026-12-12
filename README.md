@@ -119,7 +119,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
 
-![The live board near the end of a run: overview stats for time, units, agents, tokens and plan usage; token use per model; both waves done (U2 passed on its second round) and the Opus final review running](docs/images/board.png)
+![The live board during a run: overview stats for time, units, agents, issues, tokens and plan usage; token use per model; wave 1 done, and U3 on its first fix round with an open blocker and major](docs/images/board.png)
 
 | Where you're running | Where the board appears |
 |---|---|
@@ -162,16 +162,18 @@ Across the top, an overview shows:
 - **Time** the run has taken so far
 - **Units passed** against the total, with a progress bar and the current wave
 - **Agents** running now and finished
+- **Issues** still open, plus the total found and the number of fix rounds so far
 - **Tokens** for the whole run, including the governor's own
 - **Session (5h)** and **Week**: how much of your plan's usage limits you've used, how much this run added, and when each limit resets, plus an estimated cost for the run
 
-Below that is a card for each model, showing its tokens (output, input, cache read and write), its share of the run, how many agents used it and for how long, and which roles ran on it. Each unit card shows its own token total.
+Below that is a card for each model, showing its tokens (output, input, cache read and write), its share of the run, how many agents used it and for how long, and which roles ran on it. Each unit card shows its own token total, its fix round against the limit (for example `fix 1/3`), and its issues: the blockers and majors still open from its latest review, marked *fixing* while a fix is under way, or once it passes, how many it found and fixed and any minor notes. The final review shows the same, with its attempt count.
 
 For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. Models are colour-coded: purple for Opus, green for Sonnet.
 
 How it works:
 
 - **The governor opens and closes the board.** It starts a run when it begins a plan and finishes it with its report, and it starts every brief with a `Unit: U3` line.
+- **Issues come from the reviews.** The hook counts each review's `[blocker]`, `[major]` and `[minor]` findings, the format reviewers are told to use. Rounds are checked against the run's limits, taken from your settings when the run starts.
 - **Tokens come from transcripts.** Claude Code keeps a transcript for every agent, recording each request's token usage and model. The board totals them, including agents that are still running, so the figures update as the work happens.
 - **Plan usage comes from the status line.** Claude Code only passes plan usage (on Pro, Max and Ultra plans) and session cost to a status line command, so the global install sets agent-team's status line. It records those figures and then runs your previous status line unchanged, or shows a short agent-team line if you didn't have one. To turn this off, set `statusline = false` under `[board]` in `~/.agent-team/config.toml` and run `agent-team rebuild`. Without it, or in sessions where the status line doesn't run, the Session and Week tiles show a dash.
 - **Claude Code hooks feed it.** The install adds hooks to your Claude Code settings that fire whenever the governor starts or finishes a worker. They record the unit, role and model to `.agent-team/runs/<run>/events.jsonl` in the repository. That folder is git-ignored. The hooks do nothing outside an active run, ignore non-agent-team agents, and never block a tool call. Your other settings and hooks are left as they are, and `uninstall` removes only these hooks.

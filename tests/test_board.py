@@ -117,16 +117,19 @@ class BoardTests(unittest.TestCase):
             self.agent(f"{u}-b", "implementer", u, "STATUS: DONE")
             self.agent(f"{u}-t", "tester", u, "RESULT: PASS")
         self.agent("U1-r", "unit-reviewer", "U1", "VERDICT: PASS")
-        self.agent("U2-r", "unit-reviewer", "U2", "VERDICT: FAIL\n- [major] x")
+        self.agent("U2-r", "unit-reviewer", "U2", "VERDICT: FAIL\nFINDINGS:\n- [blocker] a.py:1: x\n- [major] b.py:2: y\n- [minor] c.py:3: z")
         out = self.board()
         self.assertIn("review PASS sonnet", out)
         self.assertIn("review FAIL", out)
         self.assertIn("needs fixes", out)
+        self.assertIn("2 open (1 blocker, 1 major)", out)
+        self.assertIn("issues 2 open · 3 found · 0 fix rounds", out)
         self.assertIn("waiting for U2", out)
 
         self.agent("U2-b2", "implementer", "U2-fix1")  # still running
         out = self.board()
-        self.assertIn("round 2", out)
+        self.assertIn("fix 1/3", out)
+        self.assertIn("· fixing", out)
         self.assertIn("1 running", out)
         self.assertIn("in progress", out)
 
@@ -145,7 +148,15 @@ class BoardTests(unittest.TestCase):
                    "tool_response": {"status": "async_launched", "agentId": "abc", "resolvedModel": "claude-opus-4-5"}})
         self.hook({"hook_event_name": "SubagentStop", "agent_type": "final-reviewer", "agent_id": "agent-abc",
                    "last_assistant_message": "VERDICT: PASS"})
+        self.hook({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "U2-b2",
+                   "tool_input": {"subagent_type": "implementer"},
+                   "tool_response": {"status": "completed", "agentId": "U2-b2", "resolvedModel": "claude-sonnet-4-5",
+                                     "content": [{"type": "text", "text": "STATUS: DONE"}]}})
+        self.agent("U2-t2", "tester", "U2-fix1", "RESULT: PASS")
+        self.agent("U2-r2", "unit-reviewer", "U2-fix1", "VERDICT: PASS\n- [minor] c.py:3: z")
         out = self.board()
+        self.assertIn("2 blocker/major found, none open · 1 minor note", out)
+        self.assertIn("issues 0 open · 4 found · 1 fix round", out)
         self.assertIn("FINAL REVIEW", out)
         self.assertIn("review PASS opus", out)
 

@@ -106,6 +106,7 @@ def cmd_start(plan_path):
         plan_rel = str(plan)
     append(run, {
         "e": "run_start",
+        "limits": run_limits(root),
         "run": run_id,
         "plan": plan_rel,
         "title": title.group(1).strip() if title else plan.stem,
@@ -209,6 +210,24 @@ def open_viewer(root):
     return f"Live board: open {url} in a browser to watch."
 
 
+def run_limits(root):
+    """Fix-round limits for this run: installed defaults, overridden by the repo's config,
+    as the governor applies them."""
+    limits = {"max_fix_rounds": 3, "max_final_reviews": 2}
+    try:
+        limits.update(json.loads((HERE / "team.json").read_text()).get("limits") or {})
+    except (OSError, ValueError):
+        pass
+    cfg = root / ".agent-team" / "config.toml"
+    if cfg.is_file():
+        text = cfg.read_text()
+        for key in limits:
+            m = re.search(rf"^\s*{key}\s*=\s*(\d+)", text, re.M)
+            if m:
+                limits[key] = int(m.group(1))
+    return limits
+
+
 def cmd_finish(status):
     root = repo_root()
     run = current_run(root)
@@ -239,10 +258,11 @@ def fold(events):
     state = {"start": None, "finish": None, "jobs": [], "units": [], "gov_path": None}
     by_id, by_agent, early_stops = {}, {}, {}
 
-    def finish_job(job, verdict, resolved=None, ms=None, ts=None):
+    def finish_job(job, verdict, resolved=None, ms=None, ts=None, issues=None):
         if job["status"] != "done":
             job.update(status="done", end=ts)
         job["verdict"] = job.get("verdict") or verdict
+        job["issues"] = job.get("issues") or issues
         job["resolved"] = resolved or job.get("resolved")
         if ms:
             job["ms"] = ms
@@ -274,7 +294,7 @@ def fold(events):
             job = {"id": ev.get("id"), "role": ev.get("role"), "unit": ev.get("unit"),
                    "model": ev.get("model"), "start": ev["ts"], "status": "running",
                    "verdict": None, "resolved": None, "ms": None, "end": None,
-                   "agent": None, "path": None, "fallback": None}
+                   "agent": None, "path": None, "fallback": None, "issues": None}
             state["jobs"].append(job)
             if job["id"]:
                 by_id[job["id"]] = job
@@ -299,20 +319,20 @@ def fold(events):
                     job["fallback"] = ev["usage"]
                 stop = early_stops.pop(agent, None)
                 finish_job(job, ev.get("verdict") or (stop or {}).get("verdict"), ev.get("resolved"),
-                           ev.get("ms"), ev["ts"])
+                           ev.get("ms"), ev["ts"], ev.get("issues") or (stop or {}).get("issues"))
                 if stop and stop.get("path"):
                     job["path"] = job["path"] or stop["path"]
             elif agent in early_stops:
                 stop = early_stops.pop(agent)
                 if stop.get("path"):
                     job["path"] = stop["path"]
-                finish_job(job, stop.get("verdict"), ts=stop["ts"])
+                finish_job(job, stop.get("verdict"), ts=stop["ts"], issues=stop.get("issues"))
         elif e == "agent_stop":
             job = by_agent.get(ev.get("agent"))
             if job:
                 if ev.get("path"):
                     job["path"] = ev["path"]
-                finish_job(job, ev.get("verdict"), ts=ev["ts"])
+                finish_job(job, ev.get("verdict"), ts=ev["ts"], issues=ev.get("issues"))
             else:
                 early_stops[ev.get("agent")] = ev
     return state
@@ -476,7 +496,31 @@ def unit_view(unit, jobs):
         status = "blocked"
     else:
         status = "in progress"
-    return {"stages": stages, "status": status, "round": max(0, len(builds) - 1)}
+    reviews = [j for j in mine if j["role"] == "unit-reviewer" and j["status"] == "done"]
+    issues = review_issues(reviews)
+    issues["fixing"] = bool(issues["open"]) and build is not None and reviews and build["start"] > reviews[-1]["start"]
+    return {"stages": stages, "status": status, "round": max(0, len(builds) - 1), "issues": issues}
+
+
+SEVERITIES = ("blocker", "major", "minor")
+
+
+def review_issues(reviews):
+    """Issue counts from a sequence of reviews: everything found so far, and what's still open
+    (the blockers and majors from the latest review, if it failed). Minors never fail a review,
+    so they're reported as notes rather than open issues."""
+    found = {s: 0 for s in SEVERITIES}
+    for r in reviews:
+        for s, n in (r.get("issues") or {}).items():
+            if s in found:
+                found[s] += n
+    last = reviews[-1] if reviews else None
+    last_issues = (last or {}).get("issues") or {}
+    open_ = {s: last_issues.get(s, 0) for s in ("blocker", "major")} if last and last["verdict"] == "FAIL" else {}
+    if last and last["verdict"] == "FAIL" and not any(open_.values()):
+        open_ = {"unspecified": 1}  # failed, but its findings weren't in the expected format
+    return {"found": found, "open": {s: n for s, n in open_.items() if n},
+            "notes": last_issues.get("minor", 0) if last else 0}
 
 
 # ---------- rendering ----------
@@ -564,6 +608,7 @@ def snapshot(root, now=None):
     run_start = start.get("ts", now)
     run_end = (fin or {}).get("ts")
     views = {u["id"]: unit_view(u, jobs) for u in state["units"]}
+    limits = dict({"max_fix_rounds": 3, "max_final_reviews": 2}, **(start.get("limits") or {}))
 
     # Tokens: every worker's transcript, plus the governor's own since the run began.
     models, exact = {}, True
@@ -619,6 +664,8 @@ def snapshot(root, now=None):
             missing = [d for d in u.get("deps", []) if d not in passed]
             unit_jobs = [j for j in jobs if base_unit(j["unit"]) == u["id"]]
             rows.append({
+                "fix_rounds": v["round"], "max_fix_rounds": limits["max_fix_rounds"],
+                "issues": v["issues"],
                 "id": u["id"], "name": u["name"], "covers": u.get("covers", []),
                 "tokens": sum(j.get("tokens", 0) for j in unit_jobs),
                 "status": v["status"], "round": v["round"] + 1,
@@ -642,11 +689,18 @@ def snapshot(root, now=None):
         "plan": start.get("plan", ""), "status": (fin or {}).get("status", "running"),
         "elapsed": int(((fin or {}).get("ts") or now) - start.get("ts", now)),
         "waves": waves,
-        "final": dict(stage_view(finals[-1], now), label="review", attempts=len(finals)) if finals else None,
+        "final": dict(stage_view(finals[-1], now), label="review", attempts=len(finals),
+                      max_attempts=limits["max_final_reviews"],
+                      issues=review_issues([j for j in finals if j["status"] == "done"])) if finals else None,
         "stray": sum(1 for j in jobs if base_unit(j["unit"]) not in known and j not in finals),
         "running": tally([j for j in jobs if j["status"] == "running"]),
         "finished": tally([j for j in jobs if j["status"] == "done"]),
         "stats": {
+            "issues_open": sum(sum(v["issues"]["open"].values()) for v in views.values())
+                           + (sum(review_issues([j for j in finals if j["status"] == "done"])["open"].values()) if finals else 0),
+            "issues_found": sum(sum(v["issues"]["found"].values()) for v in views.values())
+                            + (sum(review_issues([j for j in finals if j["status"] == "done"])["found"].values()) if finals else 0),
+            "fix_rounds": sum(v["round"] for v in views.values()) + max(0, len(finals) - 1),
             "units_total": len(state["units"]),
             "units_passed": len(passed),
             "waves_total": len(waves),
@@ -678,6 +732,26 @@ def stage_cell(st, now, p):
     return pad(f"{label} {sym} {m} {p(fmt_dur(st['secs']), 'dim')}", 24)
 
 
+def issue_text(issues, p):
+    """e.g. '2 open (1 blocker, 1 major) · fixing' or '3 found'."""
+    if not issues:
+        return ""
+    open_, found = issues["open"], sum(issues["found"].values())
+    if open_:
+        detail = ", ".join(f"{n} {s}" for s, n in open_.items())
+        text = p(f"{sum(open_.values())} open ({detail})", "red", "bold")
+        if issues.get("fixing"):
+            text += p(" · fixing", "yellow")
+        return text
+    parts = []
+    serious = issues["found"]["blocker"] + issues["found"]["major"]
+    if serious:
+        parts.append(f"{serious} blocker/major found, none open")
+    if issues.get("notes"):
+        parts.append(f"{issues['notes']} minor note{'s' if issues['notes'] != 1 else ''}")
+    return p(" · ".join(parts), "dim") if parts else ""
+
+
 def render(snap, p):
     now = snap["now"]
     status_col = {"running": "yellow", "done": "green"}.get(snap["status"], "red")
@@ -693,6 +767,8 @@ def render(snap, p):
     parts = [
         p("time ", "dim") + p(fmt_dur(snap["elapsed"]), "bold"),
         p("units ", "dim") + p(f"{st['units_passed']}/{st['units_total']} passed", "bold"),
+        p("issues ", "dim") + p(f"{st['issues_open']} open", "red" if st["issues_open"] else "bold")
+        + p(f" · {st['issues_found']} found · {st['fix_rounds']} fix round{'s' if st['fix_rounds'] != 1 else ''}", "dim"),
         p("agents ", "dim") + p(f"{st['agents_running']} running", "yellow" if st["agents_running"] else "bold")
         + p(f" · {st['agents_finished']} done", "dim"),
         p("tokens ", "dim") + p(fmt_tokens(st["tokens"]["total"]), "bold"),
@@ -721,13 +797,16 @@ def render(snap, p):
                 lines.append(head + p(note, "grey"))
                 continue
             cells = " ".join(stage_cell(st, now, p) for st in u["stages"])
-            extra = p(f" round {u['round']}", "yellow") if u["round"] > 1 else ""
+            extra = p(f" fix {u['fix_rounds']}/{u['max_fix_rounds']}", "yellow") if u["fix_rounds"] else ""
+            it = issue_text(u["issues"], p)
+            extra += ("  " + it) if it else ""
             lines.append(head + cells + extra)
         lines.append("")
     final = snap["final"]
     if final:
-        count = f" attempt {final['attempts']}" if final["attempts"] > 1 else ""
-        lines.append(f" {p('FINAL REVIEW', 'bold')}{count}  " + stage_cell(final, now, p))
+        count = f" attempt {final['attempts']}/{final['max_attempts']}" if final["attempts"] > 1 else ""
+        it = issue_text(final["issues"], p)
+        lines.append(f" {p('FINAL REVIEW', 'bold')}{count}  " + stage_cell(final, now, p) + (("  " + it) if it else ""))
     else:
         lines.append(f" {p('FINAL REVIEW', 'bold')} {p('· waiting', 'grey')}")
     if snap["stray"]:
