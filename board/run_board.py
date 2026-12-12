@@ -243,6 +243,10 @@ def cmd_finish(status, report=None):
         return
     event = {"e": "run_finish", "status": status}
     report_path = None
+    if not report:
+        report = find_report(root, run)
+        if report:
+            print(f"Found this run's report: {Path(report).relative_to(root)}")
     if report:
         report_path = Path(report).resolve()
         if not report_path.is_file():
@@ -263,48 +267,143 @@ def cmd_finish(status, report=None):
 STATS_HEADING = "## Run statistics"
 
 
+def find_report(root, run):
+    """The newest <plan>-report-*.md written since the run started, if the governor
+    closed the run without naming its report."""
+    start = next((e for e in load_events(run) if e.get("e") == "run_start"), None)
+    if not start or not start.get("plan"):
+        return None
+    plan = root / start["plan"]
+    found = sorted((p for p in plan.parent.glob(plan.stem + "-report-*.md") if p.stat().st_mtime >= start["ts"] - 1),
+                   key=lambda p: p.stat().st_mtime)
+    return str(found[-1]) if found else None
+
+
+def _cell(value):
+    return str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _table(headers, rows):
+    out = ["| " + " | ".join(headers) + " |", "|" + "---|" * len(headers)]
+    out += ["| " + " | ".join(_cell(v) for v in row) + " |" for row in rows]
+    return out
+
+
+def _when(ts):
+    return time.strftime("%Y-%m-%d %H:%M", time.localtime(ts)) if ts else "—"
+
+
+def _severity_text(counts):
+    parts = [f"{counts[s]} {s}" for s in SEVERITIES if counts.get(s)]
+    return ", ".join(parts) or "none"
+
+
+def _stage_text(st):
+    if st["state"] == "none":
+        return "—"
+    if st["state"] == "running":
+        mark = "running"
+    elif st.get("verdict") in ("PASS", "FAIL") and st["label"] == "review":
+        mark = st["verdict"]
+    elif st["state"] == "fail":
+        mark = "✖ " + (st.get("verdict") or "failed").lower()
+    else:
+        mark = "✔"
+    return f"{mark} {st.get('model', '')} {fmt_dur(st['secs'])}".strip()
+
+
 def with_run_stats(text, snap):
-    """Add (or refresh) the Run statistics section at the end of a report."""
+    """Add (or refresh) the Run statistics section at the end of a report: everything the
+    live board shows, so the stored report is a complete record of the run."""
     st = snap["stats"]
     plan = st.get("plan") or {}
     tok = st["tokens"]
+    final = snap.get("final")
+    found = {s: 0 for s in SEVERITIES}
+    for w in snap["waves"]:
+        for u in w["units"]:
+            for s in SEVERITIES:
+                found[s] += u["issues"]["found"].get(s, 0)
+    if final:
+        for s in SEVERITIES:
+            found[s] += final["issues"]["found"].get(s, 0)
+    agent_secs = sum(m["secs"] for m in snap["models"])
+    running = st["agents_running"]
 
-    def window(w):
-        if not w:
-            return "not recorded"
-        grew = f"+{w['delta']:.1f}% during the run, " if w.get("delta") is not None else ""
-        return f"{grew}{w['now']:.0f}% used at the end"
-
-    rows = [
+    overview = [
         ("Status", snap["status"]),
+        ("Started", _when(snap.get("started_at"))),
+        ("Finished", _when(snap.get("ended_at"))),
         ("Time", fmt_dur(snap["elapsed"])),
-        ("Units passed", f"{st['units_passed']} of {st['units_total']}"),
-        ("Final review", "passed" if st["final_passed"] else "not passed"),
+        ("Units passed", f"{st['units_passed']} of {st['units_total']}, in {st['waves_total']} wave{'s' if st['waves_total'] != 1 else ''}"),
+        ("Final review", ("passed" if st["final_passed"] else "not passed")
+                         + (f", attempt {final['attempts']} of {final['max_attempts']}" if final else ", not run")),
         ("Fix rounds", str(st["fix_rounds"])),
-        ("Issues", f"{st['issues_found']} found, {st['issues_open']} still open"),
-        ("Agents", str(st["agents_finished"] + st["agents_running"])),
+        ("Issues found", f"{sum(found.values())} ({_severity_text(found)})"),
+        ("Issues still open", str(st["issues_open"])),
+        ("Agents", f"{st['agents_finished']} finished" + (f", {running} still running" if running else "")),
+        ("Agent time", f"{fmt_dur(agent_secs)} in total across agents"),
         ("Tokens", f"{fmt_tokens(tok['total'])} (output {fmt_tokens(tok['output'])}, input {fmt_tokens(tok['input'])}, "
                    f"cache read {fmt_tokens(tok['cache_read'])}, cache write {fmt_tokens(tok['cache_write'])})"
                    + ("" if st["tokens_exact"] else ", partly estimated")),
-        ("Session (5-hour limit)", window(plan.get("five_hour"))),
-        ("Week (7-day limit)", window(plan.get("seven_day"))),
     ]
     if plan.get("cost") is not None:
-        rows.append(("Estimated cost", f"≈ ${plan['cost']:.2f} at list prices"))
-    lines = [STATS_HEADING, "",
-             "_Added by agent-team from the run's live board._", "",
-             "| Measure | Value |", "|---|---|"] + [f"| {k} | {v} |" for k, v in rows]
+        overview.append(("Estimated cost", f"≈ ${plan['cost']:.2f} at list prices"))
+
+    lines = [STATS_HEADING, "", "_Added by agent-team from the run's live board. Times are local._", "",
+             "### Overview", ""] + _table(["Measure", "Value"], overview)
+
+    unit_rows = []
+    for w in snap["waves"]:
+        for u in w["units"]:
+            result = {"waiting": "not started"}.get(u["status"], u["status"])
+            open_ = u["issues"]["open"]
+            unit_rows.append([f"{u['id']} {u['name']}", w["wave"], result, u["fix_rounds"],
+                              _severity_text(u["issues"]["found"]),
+                              ", ".join(f"{n} {s}" for s, n in open_.items()) or "none",
+                              fmt_tokens(u["tokens"])] + [_stage_text(s) for s in u["stages"]])
+    lines += ["", "### Units", ""] + _table(
+        ["Unit", "Wave", "Result", "Fix rounds", "Issues found", "Open", "Tokens", "Build", "Test", "Review"], unit_rows)
+
+    lines += ["", "### Final review", ""]
+    if final:
+        open_ = final["issues"]["open"]
+        lines += _table(["Attempts", "Result", "Issues found", "Open", "Model and time"],
+                        [[f"{final['attempts']} of {final['max_attempts']}", "passed" if st["final_passed"] else "not passed",
+                          _severity_text(final["issues"]["found"]),
+                          ", ".join(f"{n} {s}" for s, n in open_.items()) or "none", _stage_text(final)]])
+    else:
+        lines.append("Not run.")
+
     if snap["models"]:
-        lines += ["", "| Model | Tokens | Share | Agents | Roles |", "|---|---|---|---|---|"]
-        lines += [f"| {m['model']} | {fmt_tokens(m['total'])} | {m['share']}% | {m['agents']} | {', '.join(m['roles'])} |"
-                  for m in snap["models"]]
+        lines += ["", "### Models", ""] + _table(
+            ["Model", "Tokens", "Share", "Output", "Input", "Cache read", "Cache write", "Agents", "Agent time", "Roles"],
+            [[m["model"], fmt_tokens(m["total"]), f"{m['share']}%", fmt_tokens(m["tokens"]["output"]),
+              fmt_tokens(m["tokens"]["input"]), fmt_tokens(m["tokens"]["cache_read"]),
+              fmt_tokens(m["tokens"]["cache_write"]), m["agents"], fmt_dur(m["secs"]) if m["agents"] else "—",
+              ", ".join(m["roles"])] for m in snap["models"]])
+
+    lines += ["", "### Plan usage", ""]
+    windows = [("Session (5-hour)", plan.get("five_hour")), ("Week (7-day)", plan.get("seven_day"))]
+    if any(w for _, w in windows):
+        rows = []
+        for name, w in windows:
+            if not w:
+                rows.append([name, "—", "—", "—", "not recorded"])
+                continue
+            start = f"{w['start']:.1f}%" if w.get("start") is not None else "—"
+            delta = f"+{w['delta']:.1f}%" if w.get("delta") is not None else "—"
+            rows.append([name, start, f"{w['now']:.1f}%", delta, _when(w.get("resets_at"))])
+        lines += _table(["Limit", "At start", "At end", "Used by this run", "Resets"], rows)
+    else:
+        lines.append("Not recorded. Plan usage comes from agent-team's status line, on Pro, Max and Ultra plans.")
+
     section = "\n".join(lines) + "\n"
     if STATS_HEADING in text:
         before = text[:text.index(STATS_HEADING)]
         rest = text[text.index(STATS_HEADING) + len(STATS_HEADING):]
         nxt = re.search(r"^## ", rest, re.M)
-        text = before + section + ("\n" + rest[nxt.start():] if nxt else "")
-        return text
+        return before + section + ("\n" + rest[nxt.start():] if nxt else "")
     return text.rstrip("\n") + "\n\n" + section
 
 
@@ -514,7 +613,8 @@ def window_usage(samples, key, start, end):
             prev = s
         delta = round(delta, 1)
     return {"now": round(cur[key]["used_percentage"], 1), "resets_at": cur[key].get("resets_at"),
-            "delta": delta, "updated": cur["ts"]}
+            "delta": delta, "updated": cur["ts"],
+            "start": round(base[key]["used_percentage"], 1) if base is not None else None}
 
 
 def plan_usage(start, end):

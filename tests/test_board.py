@@ -342,8 +342,14 @@ class BoardTests(unittest.TestCase):
         self.assertTrue(text.startswith("# Report: Add password reset by email"))
         self.assertIn("## Run statistics", text)
         self.assertIn("| Status | failed |", text)
-        self.assertIn("| Issues | 1 found, 1 still open |", text)
-        self.assertIn("| Units passed | 0 of 3 |", text)
+        self.assertIn("| Issues found | 1 (1 major) |", text)
+        self.assertIn("| Issues still open | 1 |", text)
+        self.assertIn("| Units passed | 0 of 3, in 2 waves |", text)
+        for heading in ("### Overview", "### Units", "### Final review", "### Models", "### Plan usage"):
+            self.assertIn(heading, text)
+        self.assertIn("| U1 Reset token service | 1 | failed | 0 | 1 major | 1 major |", text)
+        self.assertIn("| U3 Reset endpoints | 2 | not started |", text)
+        self.assertIn("FAIL sonnet", text)
         # Refreshing the statistics replaces the section rather than adding a second one.
         board = runpy_board()
         again = board["with_run_stats"](text, board["snapshot"](board["repo_root"](str(self.repo))))
@@ -360,6 +366,22 @@ class BoardTests(unittest.TestCase):
             str(self.support("")), str(self.repo)], env=self.env, capture_output=True, text=True, check=True).stdout)
         self.assertEqual(snap["path"], f".agent-team/plans/{report.name}")
         self.assertIn("U1 still failing.", snap["markdown"])
+
+    def test_finish_finds_the_report_itself(self):
+        """If the governor closes the run without --report, the newest report for the plan is used."""
+        self.cli("install", "--global")
+        self.start()
+        old = self.plan.with_name(self.plan.stem + "-report-2026-01-01-0900.md")
+        old.write_text("# Report: an earlier run\n")
+        os.utime(old, (0, 0))  # written before this run started
+        new = self.plan.with_name(self.plan.stem + "-report-2026-12-12-2006.md")
+        new.write_text("# Report: this run\n")
+        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "finish"], cwd=self.repo,
+                           env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("Found this run's report", r.stdout)
+        self.assertIn("## Run statistics", new.read_text())
+        self.assertNotIn("Run statistics", old.read_text())
 
     def test_new_run_abandons_unfinished_one(self):
         self.cli("install", "--global")

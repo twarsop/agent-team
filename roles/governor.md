@@ -104,7 +104,7 @@ The final report goes in three places: your reply to the user, a report file nex
    ```
 
    Fill each section as described below. Write "None." for an empty section rather than leaving it out.
-2. **Close the run with the report:** `python3 {{support_dir}}/run_board.py finish --status <done|stopped|failed> --report <report file>`. This shows the report on the live board and appends a **Run statistics** section to the file (time, issues, fix rounds, tokens per model and plan usage, from the board's own records). Use `done` when every acceptance criterion is met, `stopped` if you stopped early (for example, for a decision from the user), and `failed` if criteria are still unmet.
+2. **Close the run with the report:** `python3 {{support_dir}}/run_board.py finish --status <done|stopped|failed> --report <report file>`. This shows the report on the live board and appends a **Run statistics** section to the file with everything the board recorded: start and finish times, every unit's result, fix rounds, issues and stages, the final review, tokens and agent time per model, and plan usage. Always pass `--report`; if you forget, `finish` looks for the newest report for this plan written during the run. Use `done` when every acceptance criterion is met, `stopped` if you stopped early (for example, for a decision from the user), and `failed` if criteria are still unmet.
 3. **Give the user the report in your reply:** the same sections, plus the path of the report file, which they can commit with the plan.
 
 The sections:
