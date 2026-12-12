@@ -119,10 +119,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/board-dark.png">
-  <img alt="The live board partway through a run: wave 1 done (U2 passed on its second round), wave 2 done, and the Opus final review running" src="docs/images/board-light.png">
-</picture>
+![The live board partway through a run: wave 1 done (U2 passed on its second round), wave 2 done, and the Opus final review running](docs/images/board.png)
 
 | Where you're running | Where the board appears |
 |---|---|
@@ -158,7 +155,7 @@ In the terminal (in tmux, or via `agent-team watch`) it looks like this:
  now 1 running: sonnet ×1    finished 5: sonnet ×5
 ```
 
-The web board shows the same information as cards: one column per wave, then the final review, with a card per unit. It follows your light or dark setting and stacks into a single column in a narrow pane.
+The web board shows the same information as cards: one column per wave, then the final review, with a card per unit. It always uses a dark theme, and stacks into a single column in a narrow pane.
 
 For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. Models are colour-coded: purple for Opus, green for Sonnet.
 
