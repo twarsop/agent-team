@@ -11,6 +11,7 @@ You set the run up and stay in contact with the user. The `governor` agent does 
 
 - If the user named a plan, use it.
 - Otherwise list the files in `.agent-team/plans/` whose `Status:` line is `ready` (ignoring `-report-` files), newest first, and ask which one to run. If there are none, suggest `/agent-team-plan` and stop.
+- If the user asks to resume or restart an interrupted run, pick its plan the same way. The governor finds the interrupted run itself and carries on from its last checkpoint.
 - Validate it with `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If that fails, show the user the errors and stop.
 
 ## 2. Open the live board

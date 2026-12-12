@@ -248,7 +248,9 @@ function render(d) {
   }
   const st = d.stats, plan = st.plan || {};
   document.title = `${d.status === "running" ? "● " : ""}${d.title} · agent-team`;
-  head.append($("h1", null, d.title), $("span", "pill s-" + d.status, d.status),
+  head.append($("h1", null, d.title), $("span", "pill s-" + d.status, d.status));
+  if (d.resumes) head.append($("span", "pill s-running", d.resumes === 1 ? "resumed" : `resumed ×${d.resumes}`));
+  head.append(
               $("span", "meta", `${d.plan} · run ${d.run}`));
 
   // Overview

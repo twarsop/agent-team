@@ -71,8 +71,8 @@ class BoardTests(unittest.TestCase):
     def board(self):
         return self.cli("watch", "--once", "--no-color", cwd=self.repo).stdout
 
-    def start(self):
-        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "start", str(self.plan)],
+    def start(self, *extra):
+        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "start", str(self.plan), *extra],
                            cwd=self.repo, env=self.env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
 
@@ -214,8 +214,8 @@ class BoardTests(unittest.TestCase):
         script.chmod(0o755)
         return dict(self.env, AGENT_TEAM_BOARD="auto", BROWSER=f"{script} %s"), log
 
-    def run_start(self, env):
-        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "start", str(self.plan)],
+    def run_start(self, env, *extra):
+        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "start", str(self.plan), *extra],
                            cwd=self.repo, env=env, capture_output=True, text=True)
         self.assertEqual(r.returncode, 0, r.stderr)
         return r.stdout
@@ -252,7 +252,7 @@ class BoardTests(unittest.TestCase):
             self.assertEqual(snap["title"], "Add password reset by email")
             # The next run reuses the open board instead of opening another tab.
             time.sleep(1.1)
-            out = self.run_start(env)
+            out = self.run_start(env, "--fresh")
             self.assertIn("has switched to this run", out)
             self.assertEqual(log.read_text().count("http"), 1)
         finally:
@@ -323,7 +323,7 @@ class BoardTests(unittest.TestCase):
         cfg.write_text('[settings]\nmax_parallel = 2\n\n[board]\nopen = "tmux"\n')
         import time
         time.sleep(1.1)
-        out = self.run_start(dict(self.env, AGENT_TEAM_BOARD=""))
+        out = self.run_start(dict(self.env, AGENT_TEAM_BOARD=""), "--fresh")
         self.assertIn("isn't running inside tmux", out)
         self.assertFalse((self.repo / ".agent-team/runs/server.json").exists())
 
@@ -389,7 +389,7 @@ class BoardTests(unittest.TestCase):
         first = (self.repo / ".agent-team/runs/current").read_text().strip()
         import time
         time.sleep(1.1)  # run ids are per second
-        self.start()
+        self.start("--fresh")
         self.assertTrue((self.repo / ".agent-team/runs" / first / "finished").exists())
         self.assertNotEqual((self.repo / ".agent-team/runs/current").read_text().strip(), first)
 

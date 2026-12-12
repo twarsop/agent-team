@@ -29,8 +29,23 @@ A plan is required. It's a file in the format described in `{{support_dir}}/plan
 - **No plan given:** don't plan the work yourself. List the plans in `.agent-team/plans/` that have `Status: ready` (ignoring `-report-` files, which are reports from earlier runs), newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
 - **Validate it:** run `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If it fails, show the user the errors and stop. Don't repair the plan yourself; it goes back through the planner.
 - **Start the run:** run `python3 {{support_dir}}/run_board.py start <plan>`. This also opens the live board for the user automatically (a browser tab, a tmux pane, or the board already open in the desktop app). Pass on the line it prints that starts `Live board:`, so the user knows where to look.
+- **If the plan's last run was interrupted,** `start` refuses and exits with code 3. Run `python3 {{support_dir}}/run_board.py resume <plan>` instead, which reopens that run and prints where it got to: each unit's last checkpoint and status, the findings of any failed review, and any agents that were cut off. Tell the user you're resuming, check the repository's state as it suggests, then carry on from there. Don't redo units that are passed and merged; redo anything an interrupted agent was in the middle of. Only start over with `start --fresh` if the user asks to.
 - **Check its risks:** read Risks and open questions. If any of them block starting, ask the user before going on.
 - Never edit the plan file.
+
+## Checkpoints
+
+So that an interrupted run can be resumed, record progress as you go with `python3 {{support_dir}}/run_board.py checkpoint <what> <status> [note]`. Do it at each of these moments:
+
+- a unit passes review: `checkpoint U2 passed`
+- a unit is merged into the working branch: `checkpoint U2 merged`
+- a review fails and you send a fix: `checkpoint U2 fixing "round 1: normalise emails, fix the off-by-one"`
+- a unit runs out of fix rounds or is blocked: `checkpoint U2 failed "<why>"`
+- a wave is complete and merged: `checkpoint wave-1 done`
+- the final review's result: `checkpoint final passed` or `checkpoint final fixing "<what>"`
+- any decision that changes how you carry on: `checkpoint run note "<what was decided>"`
+
+Keep notes short; they're for picking up after an interruption, not a log. The run's journal (these checkpoints and the findings of failed reviews, which are saved automatically) is deleted when the run finishes as done.
 
 ## 2. Size each wave
 

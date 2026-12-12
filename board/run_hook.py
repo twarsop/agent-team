@@ -67,6 +67,18 @@ def parse_issues(text):
     return counts or None
 
 
+def save_findings(run_dir, key, text):
+    """Keep a failed review's full findings in the run's journal, so an interrupted run
+    can be resumed with the details of what needs fixing."""
+    if parse_verdict(text) != "FAIL" or not key:
+        return None
+    journal = run_dir / "journal"
+    journal.mkdir(exist_ok=True)
+    name = "findings-" + re.sub(r"[^A-Za-z0-9_-]", "_", str(key)) + ".md"
+    (journal / name).write_text((text or "")[:20000])
+    return name
+
+
 def response_text(resp):
     parts = resp.get("content") or []
     if isinstance(parts, str):
@@ -138,12 +150,14 @@ def handle(data):
                 "path": subagent_transcript(data, resp.get("agentId")),
             })
         else:
+            text = response_text(resp)
             append(run_dir, {
                 "e": "agent_end",
                 "id": data.get("tool_use_id"),
                 "agent": agent_key(resp.get("agentId")),
                 "resolved": resp.get("resolvedModel"),
-                "verdict": parse_verdict(response_text(resp)),
+                "findings": save_findings(run_dir, data.get("tool_use_id"), text),
+                "verdict": parse_verdict(text),
                 "issues": parse_issues(response_text(resp)),
                 "ms": resp.get("totalDurationMs"),
                 "path": subagent_transcript(data, resp.get("agentId")),
@@ -167,6 +181,8 @@ def handle(data):
             "agent": agent_key(data.get("agent_id")),
             "verdict": parse_verdict(data.get("last_assistant_message")),
             "issues": parse_issues(data.get("last_assistant_message")),
+            "findings": save_findings(run_dir, "agent-" + str(agent_key(data.get("agent_id"))),
+                                      data.get("last_assistant_message")),
             "path": os.path.expanduser(path) if path else subagent_transcript(data, data.get("agent_id")),
         })
 

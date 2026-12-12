@@ -113,6 +113,19 @@ flowchart TD
 
 Cloud sessions don't read `~/.claude`, so use a local session for both planning and execution.
 
+### If a run is interrupted
+
+If a run dies partway through (Claude Code closes, the machine restarts, the session hits a limit), start it again the same way. The governor notices that the plan's last run didn't finish and resumes it rather than starting over. The live board carries on with the same run, marked "resumed".
+
+It resumes from a journal kept for each run in `.agent-team/runs/<run>/journal/`:
+
+- **Checkpoints from the governor:** each unit passing, being merged or going into a fix round, each wave finishing, and the final review's result, with short notes.
+- **Failed reviews' findings,** saved automatically by the hook, so a fix can carry on with the full details.
+
+On resuming, the governor gets a summary built from the journal and the board's records: each unit's last checkpoint and status, the findings of any failed review, and any agents that were cut off mid-task (it redoes those). It checks the repository's state, then carries on without redoing units that are already passed and merged.
+
+The journal is deleted when a run finishes as done. If a run stops or fails, its journal is kept so it can be resumed later. To start a plan over instead, ask the governor to start fresh (`run_board.py start <plan> --fresh`), which sets the old run aside.
+
 ### The final report
 
 When the run ends, the governor's report appears in three places:

@@ -1,7 +1,13 @@
 #!/usr/bin/env python3
 """Live board for agent-team runs.
 
-  run_board.py start <plan.md>        begin a run and open the live board (the governor calls this)
+  run_board.py start <plan.md> [--fresh]
+                                      begin a run and open the live board (the governor calls this);
+                                      refuses if the plan's last run was interrupted, unless --fresh
+  run_board.py resume <plan.md>       reopen the plan's interrupted run and print where it got to
+  run_board.py checkpoint <what> <status> [note...]
+                                      record progress in the run's journal (what: a unit such as U2,
+                                      wave-1, final or run)
   run_board.py finish [--status S] [--report FILE]
                                       end the current run (done, stopped or failed); with a
                                       report, show it on the board and append run statistics
@@ -80,7 +86,7 @@ def load_validator():
 
 # ---------- commands ----------
 
-def cmd_start(plan_path):
+def cmd_start(plan_path, fresh=False):
     plan = Path(plan_path).resolve()
     if not plan.is_file():
         sys.exit(f"no plan at {plan_path}")
@@ -93,19 +99,29 @@ def cmd_start(plan_path):
     rd.mkdir(parents=True, exist_ok=True)
     (rd / ".gitignore").write_text("*\n")  # run logs are local, not project history
 
+    try:
+        plan_rel = str(plan.relative_to(root))
+    except ValueError:
+        plan_rel = str(plan)
+    interrupted = resumable_run(root, plan_rel)
+    if interrupted and not fresh:
+        print(f"This plan's last run ({interrupted.name}) didn't finish. Resume it with:")
+        print(f"  python3 {Path(__file__).resolve()} resume {plan_rel}")
+        print("or start over with: start --fresh (the interrupted run's progress is then set aside).")
+        sys.exit(3)
+
     old = current_run(root)
     if old and not (old / "finished").exists():
         append(old, {"e": "run_finish", "status": "abandoned"})
         (old / "finished").write_text("abandoned\n")
+    if interrupted and fresh and interrupted != old and not (interrupted / "finished").exists():
+        append(interrupted, {"e": "run_finish", "status": "abandoned"})
+        (interrupted / "finished").write_text("abandoned\n")
 
     title = re.search(r"^# Plan:\s*(.+)$", text, re.M)
     run_id = time.strftime("%Y-%m-%d-%H%M%S")
     run = rd / run_id
     run.mkdir()
-    try:
-        plan_rel = str(plan.relative_to(root))
-    except ValueError:
-        plan_rel = str(plan)
     append(run, {
         "e": "run_start",
         "limits": run_limits(root),
@@ -215,6 +231,147 @@ def open_viewer(root):
     return f"Live board: open {url} in a browser to watch."
 
 
+# ---------- checkpoints and resuming ----------
+
+def run_meta(run):
+    try:
+        return next(e for e in load_events(run) if e.get("e") == "run_start")
+    except (StopIteration, OSError):
+        return None
+
+
+def resumable_run(root, plan_rel):
+    """The plan's most recent run, if it didn't finish successfully."""
+    rd = runs_dir(root)
+    if not rd.is_dir():
+        return None
+    for run in sorted((d for d in rd.iterdir() if (d / "events.jsonl").is_file()), reverse=True):
+        meta = run_meta(run)
+        if not meta or meta.get("plan") != plan_rel:
+            continue
+        status = (run / "finished").read_text().strip() if (run / "finished").exists() else None
+        return None if status == "done" else run
+    return None
+
+
+def cmd_checkpoint(what, status, note):
+    run = current_run(repo_root())
+    if not run or (run / "finished").exists():
+        sys.exit("no active run to checkpoint")
+    journal = run / "journal"
+    journal.mkdir(exist_ok=True)
+    entry = {"ts": round(time.time(), 3), "what": what, "status": status, "note": note}
+    with open(journal / "checkpoints.jsonl", "a", encoding="utf-8") as f:
+        f.write(json.dumps(entry) + "\n")
+    print(f"Checkpoint: {what} {status}.")
+
+
+def load_checkpoints(run):
+    f = run / "journal" / "checkpoints.jsonl"
+    out = []
+    if f.is_file():
+        for line in f.read_text(encoding="utf-8").splitlines():
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                pass
+    return out
+
+
+def resume_summary(run, root):
+    """Where an interrupted run got to, written for the governor to carry on from."""
+    state = fold(load_events(run))
+    start = state["start"] or {}
+    jobs = state["jobs"]
+    cps = load_checkpoints(run)
+    latest = {}
+    for c in cps:
+        latest[c["what"]] = c
+    last_ts = max([j["start"] for j in jobs] + [j["end"] for j in jobs if j.get("end")] + [c["ts"] for c in cps]
+                  + [start.get("ts", 0)])
+    ago = fmt_dur(time.time() - last_ts)
+    lines = [f"Resuming run {start.get('run')} of {start.get('plan')}.",
+             f"Started {time.strftime('%Y-%m-%d %H:%M', time.localtime(start.get('ts', 0)))}; "
+             f"last activity {time.strftime('%H:%M', time.localtime(last_ts))} ({ago} ago).", ""]
+    limits = dict({"max_fix_rounds": 3, "max_final_reviews": 2}, **(start.get("limits") or {}))
+
+    def findings_for(job):
+        name = job.get("findings")
+        f = run / "journal" / name if name else None
+        return f.read_text(encoding="utf-8").strip() if f and f.is_file() else None
+
+    lines.append("## Units")
+    for u in state["units"]:
+        v = unit_view(u, jobs)
+        mine = [j for j in jobs if base_unit(j["unit"]) == u["id"]]
+        cp = latest.get(u["id"])
+        head = f"- {u['id']} {u['name']} (wave {u['wave']}): "
+        if cp:
+            head += f"checkpoint '{cp['status']}'" + (f": {cp['note']}" if cp.get("note") else "")
+            head += f". From the agents' records: {v['status']}, fix round {v['round']} of {limits['max_fix_rounds']}."
+        elif not mine:
+            head += "not started."
+        else:
+            head += f"no checkpoint; from the agents' records: {v['status']}, fix round {v['round']} of {limits['max_fix_rounds']}."
+            if v["status"] == "passed":
+                head += " Confirm it was merged before relying on it."
+        lines.append(head)
+        reviews = [j for j in mine if j["role"] == "unit-reviewer" and j["status"] == "done"]
+        if reviews and reviews[-1]["verdict"] == "FAIL":
+            text = findings_for(reviews[-1])
+            lines.append("  Latest review failed. Its findings:" if text else
+                         "  Latest review failed; its findings weren't saved.")
+            if text:
+                lines += ["    " + l for l in text.splitlines()]
+    finals = [j for j in jobs if j["role"] == "final-reviewer" and j["status"] == "done"]
+    lines += ["", "## Final review"]
+    if not finals:
+        lines.append("Not run yet." + (f" Checkpoint: {latest['final']['status']}." if "final" in latest else ""))
+    else:
+        lines.append(f"{len(finals)} of {limits['max_final_reviews']} attempts; latest {finals[-1]['verdict'] or 'unknown'}.")
+        if finals[-1]["verdict"] == "FAIL" and findings_for(finals[-1]):
+            lines += ["    " + l for l in findings_for(finals[-1]).splitlines()]
+
+    lost = [j for j in jobs if j["status"] == "running"]
+    lines += ["", "## Agents cut off by the interruption"]
+    if lost:
+        lines.append("These were still running when the run stopped. Their work may be partial: check what they "
+                     "changed and redo the step.")
+        lines += [f"- {j['role']} for {j['unit'] or 'unknown unit'}, started "
+                  f"{time.strftime('%H:%M', time.localtime(j['start']))}" for j in lost]
+    else:
+        lines.append("None.")
+    other = [c for c in cps if c["what"] not in {u["id"] for u in state["units"]} | {"final"}]
+    if other:
+        lines += ["", "## Other checkpoints"]
+        lines += [f"- {c['what']} {c['status']}" + (f": {c['note']}" if c.get("note") else "") for c in other[-10:]]
+    lines += ["", "## Before carrying on",
+              "- Check the repository's state: `git status`, `git log --oneline -10` and `git worktree list`. "
+              "Merge or discard leftover worktrees as the checkpoints indicate.",
+              "- Carry on from here. Don't redo units that are passed and merged."]
+    return "\n".join(lines)
+
+
+def cmd_resume(plan_path):
+    plan = Path(plan_path).resolve()
+    root = repo_root(plan.parent)
+    try:
+        plan_rel = str(plan.relative_to(root))
+    except ValueError:
+        plan_rel = str(plan)
+    run = resumable_run(root, plan_rel)
+    if not run:
+        print(f"No interrupted run for {plan_rel}. Start it with: run_board.py start {plan_rel}")
+        sys.exit(1)
+    if (run / "finished").exists():
+        (run / "finished").unlink()
+    append(run, {"e": "run_resume"})
+    (runs_dir(root) / "current").write_text(run.name + "\n")
+    print(resume_summary(run, root))
+    print("")
+    print(open_viewer(root))
+
+
 def run_limits(root):
     """Fix-round limits for this run: installed defaults, overridden by the repo's config,
     as the governor applies them."""
@@ -258,6 +415,10 @@ def cmd_finish(status, report=None):
     append(run, event)
     (run / "finished").write_text(status + "\n")
     print(f"Run {run.name} finished: {status}.")
+    if status == "done" and (run / "journal").exists():
+        shutil.rmtree(run / "journal")  # the run completed, so its resume journal isn't needed
+    elif status != "done":
+        print("Its journal is kept, so it can be resumed: run_board.py resume <plan>.")
     if report_path:
         text = report_path.read_text(encoding="utf-8")
         report_path.write_text(with_run_stats(text, snapshot(root)), encoding="utf-8")
@@ -424,6 +585,10 @@ def fold(events):
     state = {"start": None, "finish": None, "jobs": [], "units": [], "gov_path": None}
     by_id, by_agent, early_stops = {}, {}, {}
 
+    def note_findings(job, name):
+        if name and not job.get("findings"):
+            job["findings"] = name
+
     def finish_job(job, verdict, resolved=None, ms=None, ts=None, issues=None):
         if job["status"] != "done":
             job.update(status="done", end=ts)
@@ -454,6 +619,9 @@ def fold(events):
             state["units"] = ev.get("units", [])
         elif e == "run_finish":
             state["finish"] = ev
+        elif e == "run_resume":
+            state["finish"] = None
+            state["resumes"] = state.get("resumes", 0) + 1
         elif e == "gov":
             state["gov_path"] = ev.get("path")
         elif e == "agent_start":
@@ -480,10 +648,12 @@ def fold(events):
             if ev.get("resolved"):
                 job["resolved"] = ev["resolved"]
             bind(job, agent, ev.get("path"))
+            note_findings(job, ev.get("findings"))
             if e == "agent_end":
                 if ev.get("usage"):
                     job["fallback"] = ev["usage"]
                 stop = early_stops.pop(agent, None)
+                note_findings(job, (stop or {}).get("findings"))
                 finish_job(job, ev.get("verdict") or (stop or {}).get("verdict"), ev.get("resolved"),
                            ev.get("ms"), ev["ts"], ev.get("issues") or (stop or {}).get("issues"))
                 if stop and stop.get("path"):
@@ -496,6 +666,7 @@ def fold(events):
         elif e == "agent_stop":
             job = by_agent.get(ev.get("agent"))
             if job:
+                note_findings(job, ev.get("findings"))
                 if ev.get("path"):
                     job["path"] = ev["path"]
                 finish_job(job, ev.get("verdict"), ts=ev["ts"], issues=ev.get("issues"))
@@ -867,6 +1038,7 @@ def snapshot(root, now=None):
         "plan": start.get("plan", ""), "status": (fin or {}).get("status", "running"),
         "elapsed": int(((fin or {}).get("ts") or now) - start.get("ts", now)),
         "started_at": start.get("ts"), "ended_at": (fin or {}).get("ts"),
+        "resumes": state.get("resumes", 0),
         "waves": waves,
         "final": dict(stage_view(finals[-1], now), label="review", attempts=len(finals),
                       max_attempts=limits["max_final_reviews"],
@@ -937,7 +1109,8 @@ def render(snap, p):
     status_col = {"running": "yellow", "done": "green"}.get(snap["status"], "red")
     lines = [p(" agent-team ▸ ", "bold") + p(snap["title"], "bold"),
              p(f" {snap['plan']} · run {snap['run']} · {fmt_dur(snap['elapsed'])} · ", "dim")
-             + p(snap["status"], status_col, "bold"), ""]
+             + p(snap["status"], status_col, "bold")
+             + (p(f" · resumed ×{snap['resumes']}", "yellow") if snap.get("resumes") else ""), ""]
     st = snap["stats"]
     plan = st.get("plan") or {}
     five, seven = plan.get("five_hour"), plan.get("seven_day")
@@ -1116,8 +1289,12 @@ def main(argv):
         print(__doc__.strip())
         return 0
     cmd, rest = argv[0], argv[1:]
-    if cmd == "start" and len(rest) == 1:
-        cmd_start(rest[0])
+    if cmd == "start" and [a for a in rest if not a.startswith("--")]:
+        cmd_start([a for a in rest if not a.startswith("--")][0], fresh="--fresh" in rest)
+    elif cmd == "resume" and len(rest) == 1:
+        cmd_resume(rest[0])
+    elif cmd == "checkpoint" and len(rest) >= 2:
+        cmd_checkpoint(rest[0], rest[1], " ".join(rest[2:]))
     elif cmd == "finish":
         status = rest[rest.index("--status") + 1] if "--status" in rest else "done"
         report = rest[rest.index("--report") + 1] if "--report" in rest else None
