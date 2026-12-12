@@ -17,6 +17,11 @@ CLI = ROOT / "bin" / "agent-team"
 EXAMPLE = ROOT / "planner" / "2026-12-11-1030-password-reset.md"
 
 
+def runpy_board():
+    import runpy
+    return runpy.run_path(str(ROOT / "board" / "run_board.py"))
+
+
 class BoardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())
@@ -297,6 +302,35 @@ class BoardTests(unittest.TestCase):
         out = self.run_start(dict(self.env, AGENT_TEAM_BOARD=""))
         self.assertIn("isn't running inside tmux", out)
         self.assertFalse((self.repo / ".agent-team/runs/server.json").exists())
+
+    def test_finish_with_report(self):
+        self.cli("install", "--global")
+        self.start()
+        self.agent("U1-b", "implementer", "U1", "STATUS: DONE")
+        self.agent("U1-r", "unit-reviewer", "U1", "VERDICT: FAIL\n- [major] a.py:1: x")
+        report = self.plan.with_name(self.plan.stem + "-report-2026-12-12-2006.md")
+        report.write_text("# Report: Add password reset by email\n\n## Not done\nU1 still failing.\n")
+        r = subprocess.run([sys.executable, str(self.support("run_board.py")), "finish", "--status", "failed",
+                            "--report", str(report)], cwd=self.repo, env=self.env, capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn("run statistics added", r.stdout)
+        text = report.read_text()
+        self.assertTrue(text.startswith("# Report: Add password reset by email"))
+        self.assertIn("## Run statistics", text)
+        self.assertIn("| Status | failed |", text)
+        self.assertIn("| Issues | 1 found, 1 still open |", text)
+        self.assertIn("| Units passed | 0 of 3 |", text)
+        # Refreshing the statistics replaces the section rather than adding a second one.
+        board = runpy_board()
+        again = board["with_run_stats"](text, board["snapshot"](board["repo_root"](str(self.repo))))
+        self.assertEqual(again.count("## Run statistics"), 1)
+        self.assertIn(f"REPORT .agent-team/plans/{report.name}", self.board())
+        snap = json.loads(subprocess.run([sys.executable, "-c",
+            "import json,sys; sys.path.insert(0, sys.argv[1]); import run_board as b; "
+            "print(json.dumps(b.snapshot(b.repo_root(sys.argv[2]))['report']))",
+            str(self.support("")), str(self.repo)], env=self.env, capture_output=True, text=True, check=True).stdout)
+        self.assertEqual(snap["path"], f".agent-team/plans/{report.name}")
+        self.assertIn("U1 still failing.", snap["markdown"])
 
     def test_new_run_abandons_unfinished_one(self):
         self.cli("install", "--global")

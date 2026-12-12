@@ -26,7 +26,7 @@ Use the overridden values everywhere below, and mention any overrides when you s
 
 A plan is required. It's a file in the format described in `{{support_dir}}/plan-format.md`, usually in the repository's `.agent-team/plans/` folder, named `YYYY-MM-DD-HHMM-<slug>.md`.
 
-- **No plan given:** don't plan the work yourself. List the plans in `.agent-team/plans/` that have `Status: ready`, newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
+- **No plan given:** don't plan the work yourself. List the plans in `.agent-team/plans/` that have `Status: ready` (ignoring `-report-` files, which are reports from earlier runs), newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
 - **Validate it:** run `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If it fails, show the user the errors and stop. Don't repair the plan yourself; it goes back through the planner.
 - **Start the run:** run `python3 {{support_dir}}/run_board.py start <plan>`. This also opens the live board for the user automatically (a browser tab, a tmux pane, or the board already open in the desktop app). Pass on the line it prints that starts `Live board:`, so the user knows where to look.
 - **Check its risks:** read Risks and open questions. If any of them block starting, ask the user before going on.
@@ -81,7 +81,33 @@ When every unit has passed or run out of rounds, send `{{name.final_reviewer}}` 
 
 Keep a status table (unit | wave | status | rounds | open issues) and show it to the user after each wave.
 
-Finish with:
+The final report goes in three places: your reply to the user, a report file next to the plan, and the live board.
+
+1. **Write the report file** next to the plan, named after it: `<plan file without .md>-report-<YYYY-MM-DD-HHMM>.md`, using the current local time (run `date +%Y-%m-%d-%H%M`). For example, `.agent-team/plans/2026-12-11-1030-password-reset-report-2026-12-12-1940.md`. Never overwrite an earlier report. Use this layout:
+
+   ```markdown
+   # Report: <plan title>
+
+   - Plan: [<plan file name>](<plan file name>)
+   - Status: done | stopped | failed
+   - Finished: <YYYY-MM-DD HH:MM>
+
+   ## Acceptance criteria
+   | Criterion | Result | Evidence |
+   |---|---|---|
+   | AC-1: <text> | met / not met | <verification items that show it> |
+
+   ## Done
+   ## Not done
+   ## Manual checks for you
+   ## Decisions needed
+   ```
+
+   Fill each section as described below. Write "None." for an empty section rather than leaving it out.
+2. **Close the run with the report:** `python3 {{support_dir}}/run_board.py finish --status <done|stopped|failed> --report <report file>`. This shows the report on the live board and appends a **Run statistics** section to the file (time, issues, fix rounds, tokens per model and plan usage, from the board's own records). Use `done` when every acceptance criterion is met, `stopped` if you stopped early (for example, for a decision from the user), and `failed` if criteria are still unmet.
+3. **Give the user the report in your reply:** the same sections, plus the path of the report file, which they can commit with the plan.
+
+The sections:
 
 ### Acceptance criteria
 Each criterion marked met or not met, with the verification items that show it.
@@ -99,5 +125,3 @@ Every `manual:` check from the plan, so you can do them before merging.
 Anything the user must decide before work can continue, including problems with the plan itself.
 
 Never report an item as done if the last verdict on it was FAIL.
-
-When you've written the report, close the live board: run `python3 {{support_dir}}/run_board.py finish --status done`. Use `--status stopped` if you stopped early (for example, for a decision from the user), or `--status failed` if acceptance criteria are still unmet.

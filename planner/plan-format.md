@@ -1,6 +1,6 @@
 # Plan format (agent-team-plan/1)
 
-A plan is a single markdown file in the repository's `.agent-team/plans/` folder, named `YYYY-MM-DD-HHMM-<slug>.md` so that plans list in the order they were created. The planner skills write it, `validate_plan.py` checks it, and the governor carries it out. You can also write or edit one by hand.
+A plan is a single markdown file in the repository's `.agent-team/plans/` folder (reports from runs of a plan sit next to it, named `<plan>-report-<YYYY-MM-DD-HHMM>.md`), named `YYYY-MM-DD-HHMM-<slug>.md` so that plans list in the order they were created. The planner skills write it, `validate_plan.py` checks it, and the governor carries it out. You can also write or edit one by hand.
 
 Keep the headings and line prefixes exactly as shown below, because the validator parses them.
 

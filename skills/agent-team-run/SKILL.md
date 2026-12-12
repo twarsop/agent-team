@@ -10,7 +10,7 @@ You set the run up and stay in contact with the user. The `governor` agent does 
 ## 1. Pick the plan
 
 - If the user named a plan, use it.
-- Otherwise list the files in `.agent-team/plans/` whose `Status:` line is `ready`, newest first, and ask which one to run. If there are none, suggest `/agent-team-plan` and stop.
+- Otherwise list the files in `.agent-team/plans/` whose `Status:` line is `ready` (ignoring `-report-` files), newest first, and ask which one to run. If there are none, suggest `/agent-team-plan` and stop.
 - Validate it with `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If that fails, show the user the errors and stop.
 
 ## 2. Open the live board
@@ -37,5 +37,5 @@ Add anything the user said about how to run it, such as wanting to approve the w
 ## 4. Relay between the user and the governor
 
 - **If the governor stops to ask something** (which plan, a blocking risk, a decision), put the question to the user word for word. Then pass their answer back to the governor by continuing the same governor agent if you can, or by starting it again with the plan path and the answer.
-- **When it finishes,** give the user its report as it is: acceptance criteria met or not, done, not done, manual checks and decisions needed. Don't summarise away failures.
+- **When it finishes,** give the user its report as it is: acceptance criteria met or not, done, not done, manual checks and decisions needed, plus the path of the report file it saved next to the plan. Don't summarise away failures. The board shows the same report.
 - **Leave the board open** so the user can look over the final state. The server stops by itself 15 minutes after the run finishes.

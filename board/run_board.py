@@ -2,7 +2,9 @@
 """Live board for agent-team runs.
 
   run_board.py start <plan.md>        begin a run and open the live board (the governor calls this)
-  run_board.py finish [--status S]    end the current run (done, stopped or failed)
+  run_board.py finish [--status S] [--report FILE]
+                                      end the current run (done, stopped or failed); with a
+                                      report, show it on the board and append run statistics
   run_board.py watch [--once] [--no-color] [--repo PATH]
                                       show the live board in this terminal
   run_board.py serve [--port N] [--repo PATH] [--opened-by-claude] [--idle-exit SECONDS]
@@ -228,7 +230,7 @@ def run_limits(root):
     return limits
 
 
-def cmd_finish(status):
+def cmd_finish(status, report=None):
     root = repo_root()
     run = current_run(root)
     if not run:
@@ -236,9 +238,71 @@ def cmd_finish(status):
     if (run / "finished").exists():
         print("run already finished")
         return
-    append(run, {"e": "run_finish", "status": status})
+    event = {"e": "run_finish", "status": status}
+    report_path = None
+    if report:
+        report_path = Path(report).resolve()
+        if not report_path.is_file():
+            sys.exit(f"no report at {report}")
+        try:
+            event["report"] = str(report_path.relative_to(root))
+        except ValueError:
+            event["report"] = str(report_path)
+    append(run, event)
     (run / "finished").write_text(status + "\n")
     print(f"Run {run.name} finished: {status}.")
+    if report_path:
+        text = report_path.read_text(encoding="utf-8")
+        report_path.write_text(with_run_stats(text, snapshot(root)), encoding="utf-8")
+        print(f"Report: {event['report']} (run statistics added; it's on the live board too).")
+
+
+STATS_HEADING = "## Run statistics"
+
+
+def with_run_stats(text, snap):
+    """Add (or refresh) the Run statistics section at the end of a report."""
+    st = snap["stats"]
+    plan = st.get("plan") or {}
+    tok = st["tokens"]
+
+    def window(w):
+        if not w:
+            return "not recorded"
+        grew = f"+{w['delta']:.1f}% during the run, " if w.get("delta") is not None else ""
+        return f"{grew}{w['now']:.0f}% used at the end"
+
+    rows = [
+        ("Status", snap["status"]),
+        ("Time", fmt_dur(snap["elapsed"])),
+        ("Units passed", f"{st['units_passed']} of {st['units_total']}"),
+        ("Final review", "passed" if st["final_passed"] else "not passed"),
+        ("Fix rounds", str(st["fix_rounds"])),
+        ("Issues", f"{st['issues_found']} found, {st['issues_open']} still open"),
+        ("Agents", str(st["agents_finished"] + st["agents_running"])),
+        ("Tokens", f"{fmt_tokens(tok['total'])} (output {fmt_tokens(tok['output'])}, input {fmt_tokens(tok['input'])}, "
+                   f"cache read {fmt_tokens(tok['cache_read'])}, cache write {fmt_tokens(tok['cache_write'])})"
+                   + ("" if st["tokens_exact"] else ", partly estimated")),
+        ("Session (5-hour limit)", window(plan.get("five_hour"))),
+        ("Week (7-day limit)", window(plan.get("seven_day"))),
+    ]
+    if plan.get("cost") is not None:
+        rows.append(("Estimated cost", f"≈ ${plan['cost']:.2f} at list prices"))
+    lines = [STATS_HEADING, "",
+             "_Added by agent-team from the run's live board._", "",
+             "| Measure | Value |", "|---|---|"] + [f"| {k} | {v} |" for k, v in rows]
+    if snap["models"]:
+        lines += ["", "| Model | Tokens | Share | Agents | Roles |", "|---|---|---|---|---|"]
+        lines += [f"| {m['model']} | {fmt_tokens(m['total'])} | {m['share']}% | {m['agents']} | {', '.join(m['roles'])} |"
+                  for m in snap["models"]]
+    section = "\n".join(lines) + "\n"
+    if STATS_HEADING in text:
+        before = text[:text.index(STATS_HEADING)]
+        rest = text[text.index(STATS_HEADING) + len(STATS_HEADING):]
+        nxt = re.search(r"^## ", rest, re.M)
+        text = before + section + ("\n" + rest[nxt.start():] if nxt else "")
+        return text
+    return text.rstrip("\n") + "\n\n" + section
 
 
 # ---------- state ----------
@@ -597,6 +661,17 @@ def stage_view(job, now):
             "secs": int(job_seconds(job, now)), "verdict": job["verdict"]}
 
 
+def load_report(root, fin):
+    rel = (fin or {}).get("report")
+    if not rel:
+        return None
+    path = Path(rel) if os.path.isabs(rel) else root / rel
+    try:
+        return {"path": rel, "markdown": path.read_text(encoding="utf-8")}
+    except OSError:
+        return {"path": rel, "markdown": None}
+
+
 def snapshot(root, now=None):
     """Everything both boards show, as plain data."""
     now = now or time.time()
@@ -713,6 +788,7 @@ def snapshot(root, now=None):
             "plan": plan_usage(run_start, run_end),
         },
         "models": model_rows,
+        "report": load_report(root, fin),
         "now": now,
     }
 
@@ -815,6 +891,8 @@ def render(snap, p):
     def tally(counts):
         return ", ".join(p(f"{m} ×{n}", MODEL_COLOUR.get(m, "bold")) for m, n in counts.items()) or "none"
 
+    if snap.get("report"):
+        lines += ["", f" {p('REPORT', 'bold')} {snap['report']['path']}"]
     lines += ["", f" {p('now', 'bold')} {sum(snap['running'].values())} running: {tally(snap['running'])}    "
                   f"{p('finished', 'bold')} {sum(snap['finished'].values())}: {tally(snap['finished'])}"]
     return lines
@@ -934,7 +1012,8 @@ def main(argv):
         cmd_start(rest[0])
     elif cmd == "finish":
         status = rest[rest.index("--status") + 1] if "--status" in rest else "done"
-        cmd_finish(status)
+        report = rest[rest.index("--report") + 1] if "--report" in rest else None
+        cmd_finish(status, report)
     elif cmd == "serve":
         repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
         port = int(rest[rest.index("--port") + 1]) if "--port" in rest else DEFAULT_PORT

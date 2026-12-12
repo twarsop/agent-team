@@ -113,6 +113,14 @@ flowchart TD
 
 Cloud sessions don't read `~/.claude`, so use a local session for both planning and execution.
 
+### The final report
+
+When the run ends, the governor's report appears in three places:
+
+- **In your session:** the governor's last message, in the terminal or the desktop app.
+- **As a document next to the plan:** `<plan>-report-<YYYY-MM-DD-HHMM>.md` in `.agent-team/plans/`, so it lists right after its plan and can be committed with it. Every run gets a new report; earlier ones are never overwritten. It covers each acceptance criterion as met or not met with evidence, what was done and not done, manual checks for you, and decisions needed. When the run closes, agent-team adds a **Run statistics** section from the board's own records: time, units, fix rounds, issues, tokens per model, plan usage and estimated cost.
+- **On the live board:** a Final report section, outlined in green if the run is done or red if it stopped or failed.
+
 Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. Reviewers are read-only and workers can't start other agents; both are enforced through each agent's tool list.
 
 ## Watch a run live
