@@ -28,6 +28,7 @@ A plan is required. It's a file in the format described in `{{support_dir}}/plan
 
 - **No plan given:** don't plan the work yourself. List the plans in `.agent-team/plans/` that have `Status: ready`, newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
 - **Validate it:** run `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If it fails, show the user the errors and stop. Don't repair the plan yourself; it goes back through the planner.
+- **Start the live board:** run `python3 {{support_dir}}/run_board.py start <plan>`. Tell the user they can watch the run live by running `agent-team watch` from the repository in a second terminal.
 - **Check its risks:** read Risks and open questions. If any of them block starting, ask the user before going on.
 - Never edit the plan file.
 
@@ -42,7 +43,7 @@ When you start, show the user the plan's Execution diagram and how many agents e
 
 ## 3. Brief
 
-Workers start with no memory of this conversation. Build each brief from the plan:
+Workers start with no memory of this conversation. Start every brief with a line naming its unit, such as `Unit: U3`, `Unit: U3-fix1` for a fix unit, or `Unit: FINAL` for the final reviewer. The live board uses it to place each agent. Then build the brief from the plan:
 
 - **Implementer:** the unit's Brief, Owns (the files in scope; everything else is out of bounds), Reads, Repo facts, and the full text of the acceptance criteria it Covers. Ask for a few lines of summary and the list of files changed.
 - **Tester:** the unit's `test` and `run` items, the text of its criteria, the plan's Verification approach, and {{test_command_line}}.
@@ -98,3 +99,5 @@ Every `manual:` check from the plan, so you can do them before merging.
 Anything the user must decide before work can continue, including problems with the plan itself.
 
 Never report an item as done if the last verdict on it was FAIL.
+
+When you've written the report, close the live board: run `python3 {{support_dir}}/run_board.py finish --status done`. Use `--status stopped` if you stopped early (for example, for a decision from the user), or `--status failed` if acceptance criteria are still unmet.

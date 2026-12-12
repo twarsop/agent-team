@@ -254,6 +254,10 @@ def validate(text, require_ready=False):
         "waves": {w: [u["id"] for u in by_id.values() if u["wave"] == w] for w in waves},
         "verification_items": sum(len(u["items"]) for u in by_id.values()) + len(final_items),
         "diagram": diagram,
+        "unit_details": [
+            {"id": u["id"], "name": u["name"], "wave": u["wave"], "deps": u["deps"], "covers": u["covers"]}
+            for u in sorted(by_id.values(), key=_unit_order)
+        ],
     }
     return errors, warnings, summary
 

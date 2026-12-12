@@ -115,6 +115,42 @@ Cloud sessions don't read `~/.claude`, so use a local session for both planning 
 
 Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. Reviewers are read-only and workers can't start other agents; both are enforced through each agent's tool list.
 
+## Watch a run live
+
+While the governor runs in the terminal, open a second terminal in the same repository and run:
+
+```bash
+~/agent-team/bin/agent-team watch
+```
+
+You get a live board, refreshed every second:
+
+```
+ agent-team ▸ Add password reset by email
+ .agent-team/plans/2026-12-11-1030-password-reset.md · run 2026-12-12-191704 · 6m12 · running
+
+ WAVE 1 ✖ needs fixes
+   U1   Reset token service        build ✔ sonnet 1m01      test ✔ sonnet 0m48       review PASS sonnet 0m39
+   U2   Rate limiter for reset re… build ◐ sonnet 0m22      test ·                   review ·                 round 2
+
+ WAVE 2 · waiting
+   U3   Reset endpoints            waiting for U2
+
+ FINAL REVIEW · waiting
+
+ now 1 running: sonnet ×1    finished 5: sonnet ×5
+```
+
+For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. Models are colour-coded: purple for Opus, green for Sonnet.
+
+How it works:
+
+- **The governor opens and closes the board.** It starts a run when it begins a plan and finishes it with its report, and it starts every brief with a `Unit: U3` line.
+- **Claude Code hooks feed it.** The install adds hooks to your Claude Code settings that fire whenever the governor starts or finishes a worker. They record the unit, role and model to `.agent-team/runs/<run>/events.jsonl` in the repository. That folder is git-ignored. The hooks do nothing outside an active run, ignore non-agent-team agents, and never block a tool call. Your other settings and hooks are left as they are, and `uninstall` removes only these hooks.
+- **Viewing only.** The board reads the event log, so you can start, stop or restart `watch` at any time. If you're not in the repository, use `--repo <path>`. For a one-off snapshot, use `--once`.
+
+The board is built for `claude --agent governor` in the terminal. When the governor runs as a subagent (for example in the desktop app), Claude Code's docs don't say whether these hooks fire for agents it starts, so the board may not update.
+
 ## Layout
 
 | Path | What it is |
@@ -123,6 +159,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 | `team.toml` | Roles, tiers, model mapping and loop limits. |
 | `skills/` | The planner skills (`agent-team-plan` plus five step skills). |
 | `planner/` | Plan format spec, validator and an example plan. |
+| `board/` | The live run board (`run_board.py`) and the hook that feeds it (`run_hook.py`). |
 | `bin/agent-team` | Installer, updater and plan validator CLI (Python 3.11+, standard library only). |
 | `tests/` | Tests: `python3 -m unittest discover tests` |
 

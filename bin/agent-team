@@ -9,6 +9,7 @@ Usage:
   agent-team uninstall (--global | <repo>) [--dry-run]
   agent-team status (--global | <repo>)
   agent-team validate-plan <plan.md> [--ready] [--write-diagram]
+  agent-team watch [--repo PATH] [--once]   live board of the governor's current run
 
 The global install (recommended) puts one copy in ~/.claude, so every
 repository uses the same version. Per-repo installs are optional, for teams that
@@ -36,6 +37,9 @@ STATE_DIR = ".agent-team"
 LOCK = f"{STATE_DIR}/lock.json"
 LOCAL_CONFIG = f"{STATE_DIR}/config.toml"
 HOOK_MARK = "# agent-team: rebuild the global install after git pull"
+# Claude Code hooks that feed the live run board. SubagentStop has no matcher;
+# run_hook.py ignores anything that isn't an agent-team agent in an active run.
+BOARD_EVENTS = [("PreToolUse", "Agent"), ("PostToolUse", "Agent"), ("SubagentStop", None)]
 
 # Where things go, relative to the target (a repo, or your home folder for --global).
 AGENTS_DIR = ".claude/agents"
@@ -178,6 +182,14 @@ def planned_files(ctx):
     files[f"{STATE_DIR}/example-plan.md"] = header() + "\n\n" + (ROOT / "planner/2026-12-11-1030-password-reset.md").read_text()
     shebang, rest = (ROOT / "planner/validate_plan.py").read_text().split("\n", 1)
     files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n{header('hash')}\n{rest}"
+
+    # Live run board: the hook script, the viewer, and the role -> model map the hook uses.
+    for name in ("run_board.py", "run_hook.py"):
+        shebang, rest = (ROOT / "board" / name).read_text().split("\n", 1)
+        files[f"{STATE_DIR}/{name}"] = f"{shebang}\n{header('hash')}\n{rest}"
+    team = {rc["name"]: ctx.cfg["tiers"][rc["tier"]].get("claude_model", "")
+            for rc in ctx.cfg["roles"].values() if not rc.get("main_session")}
+    files[f"{STATE_DIR}/team.json"] = json.dumps(team, indent=2) + "\n"
     for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
         raw = (skill / "SKILL.md").read_text()
         files[f"{SKILLS_DIR}/{skill.name}/SKILL.md"] = skill_with_header(render(raw, ctx))
@@ -223,6 +235,37 @@ def prune_empty(d: Path):
     """Remove empty skill folders left behind after deleting a SKILL.md."""
     if d.name and d.parent.name == "skills" and d.is_dir() and not any(d.iterdir()):
         d.rmdir()
+
+
+def board_hook_command(ctx):
+    if ctx.mode == "global":
+        return f'python3 "{ctx.target / STATE_DIR / "run_hook.py"}"'
+    return 'python3 "$CLAUDE_PROJECT_DIR/.agent-team/run_hook.py"'
+
+
+def is_board_hook(entry):
+    return any("run_hook.py" in h.get("command", "") and STATE_DIR in h.get("command", "")
+               for h in entry.get("hooks", []) if isinstance(h, dict))
+
+
+def apply_board_hooks(data, command=None):
+    """Add agent-team's board hooks to a settings dict, or remove them (command=None).
+    Other hooks are left exactly as they are."""
+    hooks = data.get("hooks") or {}
+    for event, matcher in BOARD_EVENTS:
+        entries = [e for e in hooks.get(event, []) if not is_board_hook(e)]
+        if command:
+            entry = {"hooks": [{"type": "command", "command": command, "timeout": 10}]}
+            entries.append({"matcher": matcher, **entry} if matcher else entry)
+        if entries:
+            hooks[event] = entries
+        else:
+            hooks.pop(event, None)
+    if hooks:
+        data["hooks"] = hooks
+    else:
+        data.pop("hooks", None)
+    return data
 
 
 def resolve_target(args):
@@ -280,15 +323,19 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
         if rel not in files:
             plan.delete(target / rel)
 
+    # Settings: board hooks always, default agent only if asked. Other settings are kept.
     set_agent = lock.get("claude_default_agent", False)
     settings = target / ".claude/settings.json"
+    try:
+        old_settings = json.loads(settings.read_text()) if settings.exists() else {}
+    except ValueError:
+        sys.exit(f"{settings} isn't valid JSON; fix it and re-run.")
+    data = apply_board_hooks(json.loads(json.dumps(old_settings)), board_hook_command(ctx))
     if default_governor:
-        data = json.loads(settings.read_text()) if settings.exists() else {}
-        gov_name = next(rc["name"] for rc in cfg["roles"].values() if rc.get("main_session"))
-        if data.get("agent") != gov_name:
-            data["agent"] = gov_name
-            plan.write(settings, json.dumps(data, indent=2) + "\n", "update" if settings.exists() else "create")
+        data["agent"] = next(rc["name"] for rc in cfg["roles"].values() if rc.get("main_session"))
         set_agent = True
+    if data != old_settings:
+        plan.write(settings, json.dumps(data, indent=2) + "\n", "update" if settings.exists() else "create")
 
     hook = install_hook(plan) if mode == "global" else False
 
@@ -298,6 +345,7 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
         "source": str(ROOT),
         "files": {rel: sha(c) for rel, c in files.items()},
         "claude_default_agent": set_agent,
+        "board_hooks": True,
         "hook": hook or lock.get("hook", False),
     }
     if not dry_run:
@@ -318,6 +366,7 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
     print("  Execute: claude --agent governor" + (" (now the default)" if set_agent else "")
           + ', then "Execute the plan at .agent-team/plans/<plan>.md"')
     print("  Plans are saved in <repo>/.agent-team/plans/ as YYYY-MM-DD-HHMM-<slug>.md; the governor requires one.")
+    print("  Watch:   agent-team watch   (in a second terminal, from the repository, while the governor runs)")
     if mode == "global":
         print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
         print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")
@@ -387,9 +436,12 @@ def cmd_uninstall(args):
         if (target / rel).exists():
             plan.delete(target / rel)
     settings = target / ".claude/settings.json"
-    if lock.get("claude_default_agent") and settings.exists():
-        data = json.loads(settings.read_text())
-        if data.pop("agent", None) is not None:
+    if settings.exists():
+        old = json.loads(settings.read_text())
+        data = apply_board_hooks(json.loads(json.dumps(old)))
+        if lock.get("claude_default_agent"):
+            data.pop("agent", None)
+        if data != old:
             if data:
                 plan.write(settings, json.dumps(data, indent=2) + "\n", "update")
             else:
@@ -418,6 +470,13 @@ def cmd_status(args):
         p = target / rel
         state = "missing" if not p.exists() else ("ok" if sha(p.read_text()) == digest else "edited")
         print(f"  {state:8} {rel}")
+
+
+def cmd_watch(args):
+    argv = ["watch"] + (["--once"] if args.once else []) + (["--no-color"] if args.no_color else [])
+    if args.repo:
+        argv += ["--repo", args.repo]
+    sys.exit(subprocess.run([sys.executable, str(ROOT / "board" / "run_board.py"), *argv]).returncode)
 
 
 def cmd_validate_plan(args):
@@ -464,6 +523,12 @@ def main():
     v.add_argument("--ready", action="store_true", help="also require Status: ready and an up-to-date diagram")
     v.add_argument("--write-diagram", action="store_true", help="generate the Execution diagram into the plan first")
     v.set_defaults(func=cmd_validate_plan)
+
+    w = sp.add_parser("watch", help="live board of the current run (run it in a second terminal)")
+    w.add_argument("--repo", help="repository to watch (default: the current one)")
+    w.add_argument("--once", action="store_true", help="print the board once and exit")
+    w.add_argument("--no-color", action="store_true")
+    w.set_defaults(func=cmd_watch)
 
     args = ap.parse_args()
     args.func(args)
