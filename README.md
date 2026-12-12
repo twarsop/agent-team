@@ -121,6 +121,8 @@ When the run ends, the governor's report appears in three places:
 - **As a document next to the plan:** `<plan>-report-<YYYY-MM-DD-HHMM>.md` in `.agent-team/plans/`, so it lists right after its plan and can be committed with it. Every run gets a new report; earlier ones are never overwritten. It covers each acceptance criterion as met or not met with evidence, what was done and not done, manual checks for you, and decisions needed. When the run closes, agent-team adds a **Run statistics** section from the board's own records: time, units, fix rounds, issues, tokens per model, plan usage and estimated cost.
 - **On the live board:** a Final report section, outlined in green if the run is done or red if it stopped or failed.
 
+![The final report on the live board: acceptance criteria all met with evidence, what was done, manual checks, and run statistics including time, fix rounds, issues, tokens per model and plan usage](docs/images/report.png)
+
 Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. Reviewers are read-only and workers can't start other agents; both are enforced through each agent's tool list.
 
 ## Watch a run live
