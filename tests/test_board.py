@@ -348,6 +348,11 @@ class BoardTests(unittest.TestCase):
         board = runpy_board()
         again = board["with_run_stats"](text, board["snapshot"](board["repo_root"](str(self.repo))))
         self.assertEqual(again.count("## Run statistics"), 1)
+        snap_now = board["snapshot"](board["repo_root"](str(self.repo)))
+        self.assertIsInstance(snap_now["started_at"], float)
+        self.assertIsInstance(snap_now["ended_at"], float)
+        self.assertGreaterEqual(snap_now["ended_at"], snap_now["started_at"])
+        self.assertIsInstance(snap_now["finished"], dict)  # per-model tally keeps its own key
         self.assertIn(f"REPORT .agent-team/plans/{report.name}", self.board())
         snap = json.loads(subprocess.run([sys.executable, "-c",
             "import json,sys; sys.path.insert(0, sys.argv[1]); import run_board as b; "

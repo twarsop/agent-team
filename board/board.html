@@ -254,7 +254,8 @@ function render(d) {
   // Overview
   content.append($("div", "label", "Overview"));
   const stats = $("section", "stats");
-  stats.append(tile("Time", dur(d.elapsed), d.status === "running" ? "and counting" : `run ${d.status}`));
+  const span = d.ended_at ? `${clock(d.started_at)} – ${clock(d.ended_at)}` : `started ${clock(d.started_at)}`;
+  stats.append(tile("Time", dur(d.elapsed), d.status === "running" ? `${span} · and counting` : `${span} · run ${d.status}`));
   const unitsPct = st.units_total ? 100 * st.units_passed / st.units_total : 0;
   const where = st.wave_now ? `wave ${st.wave_now} of ${st.waves_total}` : (st.final_passed ? "final review passed" : "final review");
   stats.append(tile("Units passed", `${st.units_passed}`, where, { small: ` / ${st.units_total}`, bar: bar([[unitsPct, "ok"]]) }));

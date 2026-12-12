@@ -766,6 +766,7 @@ def snapshot(root, now=None):
         "run": start.get("run"), "repo": str(root), "title": start.get("title", "?"),
         "plan": start.get("plan", ""), "status": (fin or {}).get("status", "running"),
         "elapsed": int(((fin or {}).get("ts") or now) - start.get("ts", now)),
+        "started_at": start.get("ts"), "ended_at": (fin or {}).get("ts"),
         "waves": waves,
         "final": dict(stage_view(finals[-1], now), label="review", attempts=len(finals),
                       max_attempts=limits["max_final_reviews"],
