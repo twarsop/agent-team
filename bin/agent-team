@@ -316,8 +316,8 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
         print("  Note: there's also a global install. Claude Code prefers these repo-level copies here.")
     print("  Plan:    /agent-team-plan")
     print("  Execute: claude --agent governor" + (" (now the default)" if set_agent else "")
-          + ', then "Execute the plan at plans/<plan>.md"')
-    print("  Plans are saved in <repo>/plans/ as YYYY-MM-DD-HHMM-<slug>.md; the governor requires one.")
+          + ', then "Execute the plan at .agent-team/plans/<plan>.md"')
+    print("  Plans are saved in <repo>/.agent-team/plans/ as YYYY-MM-DD-HHMM-<slug>.md; the governor requires one.")
     if mode == "global":
         print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
         print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")

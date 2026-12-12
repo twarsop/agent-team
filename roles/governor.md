@@ -24,9 +24,9 @@ Use the overridden values everywhere below, and mention any overrides when you s
 
 ## 1. Get a valid plan
 
-A plan is required. It's a file in the format described in `{{support_dir}}/plan-format.md`, usually in the repository's `plans/` folder, named `YYYY-MM-DD-HHMM-<slug>.md`.
+A plan is required. It's a file in the format described in `{{support_dir}}/plan-format.md`, usually in the repository's `.agent-team/plans/` folder, named `YYYY-MM-DD-HHMM-<slug>.md`.
 
-- **No plan given:** don't plan the work yourself. List the plans in `plans/` that have `Status: ready`, newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
+- **No plan given:** don't plan the work yourself. List the plans in `.agent-team/plans/` that have `Status: ready`, newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
 - **Validate it:** run `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If it fails, show the user the errors and stop. Don't repair the plan yourself; it goes back through the planner.
 - **Check its risks:** read Risks and open questions. If any of them block starting, ask the user before going on.
 - Never edit the plan file.

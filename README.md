@@ -24,7 +24,7 @@ Options: `--default-governor` makes the governor Claude Code's default agent, an
 
 ## 1. Plan
 
-The `agent-team-plan` skill runs five step skills in order and writes a plan into the `plans/` folder of the repository you're working in, named `YYYY-MM-DD-HHMM-<slug>.md` (for example `plans/2026-12-12-1845-password-reset.md`). Plans are project documentation, so they're committed with the code, and the date-time prefix keeps them in the order they were created. The plan is the governor's required input.
+The `agent-team-plan` skill runs five step skills in order and writes a plan into `.agent-team/plans/` in the repository you're working in, named `YYYY-MM-DD-HHMM-<slug>.md` (for example `.agent-team/plans/2026-12-12-1845-password-reset.md`). Plans are committed with the code as a record of what was planned, and the date-time prefix keeps them in the order they were created. The plan is the governor's required input.
 
 ```mermaid
 flowchart LR
@@ -108,8 +108,8 @@ flowchart TD
 
 **Run it**
 
-- **Terminal:** start Claude Code with `claude --agent governor`, then say "Execute the plan at `plans/<plan>.md`". With `--default-governor`, a plain `claude` is enough.
-- **Desktop app (Code tab):** in a local session, say "Use the governor agent to execute the plan at `plans/<plan>.md`". The governor runs as a subagent and starts the workers under it. If it needs an answer from you partway through, it stops and asks in its report; reply and ask it to carry on.
+- **Terminal:** start Claude Code with `claude --agent governor`, then say "Execute the plan at `.agent-team/plans/<plan>.md`". With `--default-governor`, a plain `claude` is enough.
+- **Desktop app (Code tab):** in a local session, say "Use the governor agent to execute the plan at `.agent-team/plans/<plan>.md`". The governor runs as a subagent and starts the workers under it. If it needs an answer from you partway through, it stops and asks in its report; reply and ask it to carry on.
 
 Cloud sessions don't read `~/.claude`, so use a local session for both planning and execution.
 
