@@ -292,6 +292,30 @@ class BoardTests(unittest.TestCase):
                 proc.wait(timeout=5)
         self.assertFalse((self.repo / ".agent-team/runs/server.json").exists())
 
+    def test_server_stays_up_while_board_is_open(self):
+        import time
+        import urllib.request
+        self.cli("install", "--global")
+        self.start()
+        proc = subprocess.Popen([sys.executable, str(self.support("run_board.py")), "serve", "--repo", str(self.repo),
+                                 "--port", "47890", "--idle-exit", "2"], env=self.env, stdout=subprocess.PIPE, text=True)
+        try:
+            url = proc.stdout.readline().split()[1]
+            subprocess.run([sys.executable, str(self.support("run_board.py")), "finish"], cwd=self.repo,
+                           env=self.env, check=True, capture_output=True)
+            # An open board polls with viewer=1: the server keeps running well past the idle limit.
+            for _ in range(12):
+                urllib.request.urlopen(url + "/state.json?viewer=1", timeout=5).read()
+                time.sleep(0.5)
+            self.assertIsNone(proc.poll())
+            # Other requests (like a new run checking for a server) don't count as an open board.
+            urllib.request.urlopen(url + "/state.json", timeout=5).read()
+            proc.wait(timeout=10)  # board closed: stops shortly after
+        finally:
+            if proc.poll() is None:
+                proc.terminate()
+                proc.wait(timeout=5)
+
     def test_board_modes(self):
         self.cli("install", "--global")
         self.assertIn("Live board: off", self.run_start(self.env))

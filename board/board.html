@@ -338,9 +338,18 @@ function render(d) {
   if (d.stray) content.append($("div", "warn", `${d.stray} agent(s) without a Unit: line in their brief`));
 }
 
+let lastUpdate = null;
 async function tick() {
-  try { render(await (await fetch("state.json", { cache: "no-store" })).json()); }
-  catch (e) { const m = document.querySelector("#head .meta"); if (m) m.textContent = "board server not reachable"; }
+  try {
+    render(await (await fetch("state.json?viewer=1", { cache: "no-store" })).json());
+    lastUpdate = new Date();
+  } catch (e) {
+    // Keep showing the last state rather than blanking the board.
+    const m = document.querySelector("#head .meta");
+    if (m) m.textContent = lastUpdate
+      ? `Board server stopped. Showing the last update, from ${lastUpdate.toLocaleTimeString()}.`
+      : "Board server not reachable.";
+  }
 }
 tick(); setInterval(tick, 1000);
 </script>

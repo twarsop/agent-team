@@ -122,7 +122,10 @@ def cmd_start(plan_path):
 # ---------- opening the board automatically ----------
 
 DEFAULT_PORT = 4787
-IDLE_EXIT = 900  # board server stops this long after a run finishes
+# The board server keeps running while a run is active or a board page is open (open pages
+# poll every second; background tabs at least once a minute). Once the run has finished and
+# no page has polled for this long, it stops.
+IDLE_EXIT = 180
 
 
 def open_mode(root):
@@ -932,10 +935,13 @@ def cmd_serve(repo, port, opened_by_claude=False, idle_exit=0):
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
     root = repo_root(repo or ".")
     page = (HERE / "board.html").read_bytes()
+    last_seen = [time.time()]  # when a board page last asked for an update
 
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self):
             if self.path.split("?")[0] == "/state.json":
+                if "viewer=1" in self.path:
+                    last_seen[0] = time.time()
                 body, ctype = json.dumps(snapshot(root)).encode(), "application/json"
             elif self.path.split("?")[0] in ("/", "/index.html"):
                 body, ctype = page, "text/html; charset=utf-8"
@@ -974,6 +980,7 @@ def cmd_serve(repo, port, opened_by_claude=False, idle_exit=0):
         import threading
 
         def reaper():
+            """Stop only when no run is active and nobody has the board open."""
             started = time.time()
             while True:
                 time.sleep(min(15, max(1, idle_exit / 2)))
@@ -981,7 +988,7 @@ def cmd_serve(repo, port, opened_by_claude=False, idle_exit=0):
                 if run and not (run / "finished").exists():
                     continue
                 since = (run / "finished").stat().st_mtime if run else started
-                if time.time() - max(since, started) > idle_exit:
+                if time.time() - max(since, started, last_seen[0]) > idle_exit:
                     server.shutdown()
                     return
 

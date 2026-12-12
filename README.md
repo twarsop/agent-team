@@ -134,7 +134,7 @@ The board opens by itself as soon as the governor starts a run. There's nothing 
 | Desktop app (Code tab), via `/agent-team-run` or asking Claude to run a plan | In the app's Browser pane, beside your session |
 | Terminal, `claude --agent governor` | In a new browser tab. If Claude Code is running inside tmux, it opens in a split pane beside it instead |
 
-If a board is already showing from an earlier run, it switches to the new run rather than opening another one. The board server stops by itself 15 minutes after a run finishes.
+If a board is already showing from an earlier run, it switches to the new run rather than opening another one. The board stays open until you close it, even after the run ends, so you can look over the final state and report. The board server stops by itself a few minutes after the run has finished and you've closed the board. In tmux, the pane stays until you close it.
 
 To change where the board opens, set this in the repository's `.agent-team/config.toml`, or set the `AGENT_TEAM_BOARD` environment variable to the same values:
 

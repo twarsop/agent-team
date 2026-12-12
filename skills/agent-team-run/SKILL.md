@@ -20,7 +20,7 @@ The user shouldn't have to do anything to see the board.
 - **If you can open pages in the Browser pane** (as in the Claude desktop app): start the board as a **background** command, so it keeps running while the team works:
 
   ```
-  python3 {{support_dir}}/run_board.py serve --opened-by-claude --idle-exit 900
+  python3 {{support_dir}}/run_board.py serve --opened-by-claude --idle-exit 180
   ```
 
   It prints `Board: http://127.0.0.1:<port>`. Read the port from its output and open that URL in the Browser pane. The board says "No run yet" until the governor starts the run a moment later. That's expected. Because the server is marked as opened by you, the governor won't open another viewer.
@@ -38,4 +38,4 @@ Add anything the user said about how to run it, such as wanting to approve the w
 
 - **If the governor stops to ask something** (which plan, a blocking risk, a decision), put the question to the user word for word. Then pass their answer back to the governor by continuing the same governor agent if you can, or by starting it again with the plan path and the answer.
 - **When it finishes,** give the user its report as it is: acceptance criteria met or not, done, not done, manual checks and decisions needed, plus the path of the report file it saved next to the plan. Don't summarise away failures. The board shows the same report.
-- **Leave the board open** so the user can look over the final state. The server stops by itself 15 minutes after the run finishes.
+- **Leave the board open** so the user can look over the final state. It stays up for as long as the user keeps it open, and the server stops by itself a few minutes after they close it.
