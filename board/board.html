@@ -66,7 +66,9 @@
   .unit { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
   .unit:last-child { margin-bottom: 0; }
   .unit.st-running { border-color: var(--run); }
-  .unit.st-passed { border-color: var(--pass); }
+  .unit.st-passed { border: 2px solid var(--pass); padding: 9px 11px; }
+  .wave.w-done { border: 2px solid var(--pass); padding: 11px; }
+  .wave.w-done h2 { color: var(--pass); }
   .unit.st-failed, .unit.st-blocked { border-color: var(--fail); }
   .unit-head { display: flex; gap: 8px; align-items: baseline; }
   .uid { font-weight: 700; }
@@ -230,7 +232,7 @@ function render(d) {
   const board = $("section", "board");
   d.waves.forEach((w, i) => {
     if (i) board.append($("div", "arrow", "→"));
-    const col = $("div", "wave");
+    const col = $("div", "wave" + (w.status === "done" ? " w-done" : ""));
     const h = $("h2"); h.append($("span", null, `Wave ${w.wave}`));
     const cls = { "done": "s-done", "needs fixes": "s-failed", "in progress": "s-running" }[w.status];
     h.append(cls ? $("span", "pill " + cls, w.status) : $("span", null, w.status));
@@ -251,11 +253,12 @@ function render(d) {
     board.append(col);
   });
   board.append($("div", "arrow", "→"));
-  const fin = $("div", "wave final");
+  const finalPassed = d.final && d.final.state === "pass";
+  const fin = $("div", "wave final" + (finalPassed ? " w-done" : ""));
   const fh = $("h2"); fh.append($("span", null, "Final review"));
   if (d.final && d.final.attempts > 1) fh.append($("span", "round", `attempt ${d.final.attempts}/${d.final.max_attempts}`));
   fin.append(fh);
-  const fc = $("div", "unit");
+  const fc = $("div", "unit" + (finalPassed ? " st-passed" : ""));
   if (d.final) { const g = $("div", "stages"); g.append(stage(d.final)); fc.append(g); const iss = issues(d.final.issues); if (iss) fc.append(iss); }
   else fc.append($("div", "note", "waiting for all units"));
   fin.append(fc);
