@@ -109,7 +109,7 @@ flowchart TD
 **Run it**
 
 - **Terminal:** start Claude Code with `claude --agent governor`, then say "Execute the plan at `.agent-team/plans/<plan>.md`". With `--default-governor`, a plain `claude` is enough.
-- **Desktop app (Code tab):** in a local session, say "Use the governor agent to execute the plan at `.agent-team/plans/<plan>.md`". The governor runs as a subagent and starts the workers under it. If it needs an answer from you partway through, it stops and asks in its report; reply and ask it to carry on.
+- **Desktop app (Code tab), or any normal Claude Code session:** run `/agent-team-run` (optionally followed by the plan path). It validates the plan, opens the live board in the desktop app's Browser pane, hands the plan to the governor and passes the governor's questions and report back to you.
 
 Cloud sessions don't read `~/.claude`, so use a local session for both planning and execution.
 
@@ -117,13 +117,14 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 ## Watch a run live
 
-While the governor runs in the terminal, open a second terminal in the same repository and run:
+There's a terminal board and a web board. Both show the same thing, refreshed every second.
 
-```bash
-~/agent-team/bin/agent-team watch
-```
+| Where you're running | How to watch |
+|---|---|
+| Desktop app (Code tab) | `/agent-team-run` opens the web board in the Browser pane for you. To open it yourself, run `~/agent-team/bin/agent-team watch --web` in the app's terminal and open the printed address in the Browser pane (Cmd+Shift+B / Ctrl+Shift+B). |
+| Terminal, `claude --agent governor` | In a second terminal in the same repository: `~/agent-team/bin/agent-team watch`, or `watch --web` to see it in your browser. |
 
-You get a live board, refreshed every second:
+The terminal board looks like this:
 
 ```
  agent-team ▸ Add password reset by email
@@ -141,15 +142,16 @@ You get a live board, refreshed every second:
  now 1 running: sonnet ×1    finished 5: sonnet ×5
 ```
 
+The web board shows the same information as cards: one column per wave, then the final review, with a card per unit. It follows your light or dark setting and stacks into a single column in a narrow pane.
+
 For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. Models are colour-coded: purple for Opus, green for Sonnet.
 
 How it works:
 
 - **The governor opens and closes the board.** It starts a run when it begins a plan and finishes it with its report, and it starts every brief with a `Unit: U3` line.
 - **Claude Code hooks feed it.** The install adds hooks to your Claude Code settings that fire whenever the governor starts or finishes a worker. They record the unit, role and model to `.agent-team/runs/<run>/events.jsonl` in the repository. That folder is git-ignored. The hooks do nothing outside an active run, ignore non-agent-team agents, and never block a tool call. Your other settings and hooks are left as they are, and `uninstall` removes only these hooks.
-- **Viewing only.** The board reads the event log, so you can start, stop or restart `watch` at any time. If you're not in the repository, use `--repo <path>`. For a one-off snapshot, use `--once`.
-
-The board is built for `claude --agent governor` in the terminal. When the governor runs as a subagent (for example in the desktop app), Claude Code's docs don't say whether these hooks fire for agents it starts, so the board may not update.
+- **Hooks work in both setups.** They also fire for agents started by a subagent, so the board updates when the governor runs as a subagent (in the desktop app or through `/agent-team-run`) as well as when it's the main session in the terminal. They need a local session; cloud sessions don't read `~/.claude/settings.json`.
+- **Viewing only.** Both boards read the event log, so you can start, stop or restart them at any time. If you're not in the repository, use `--repo <path>`. For a one-off terminal snapshot, use `--once`. The web board listens only on `127.0.0.1`, starting at port 4787 and moving to the next free port if that's taken.
 
 ## Layout
 
@@ -157,9 +159,9 @@ The board is built for `claude --agent governor` in the terminal. When the gover
 |---|---|
 | `roles/*.md` | Prompts for each role. Edit behaviour here. |
 | `team.toml` | Roles, tiers, model mapping and loop limits. |
-| `skills/` | The planner skills (`agent-team-plan` plus five step skills). |
+| `skills/` | The planner skills (`agent-team-plan` plus five step skills) and `agent-team-run`. |
 | `planner/` | Plan format spec, validator and an example plan. |
-| `board/` | The live run board (`run_board.py`) and the hook that feeds it (`run_hook.py`). |
+| `board/` | The live run board: terminal and web views (`run_board.py`, `board.html`) and the hook that feeds them (`run_hook.py`). |
 | `bin/agent-team` | Installer, updater and plan validator CLI (Python 3.11+, standard library only). |
 | `tests/` | Tests: `python3 -m unittest discover tests` |
 

@@ -114,7 +114,7 @@ class PlannerInstallTests(unittest.TestCase):
             r = subprocess.run([sys.executable, str(ROOT / "bin/agent-team"), "install", d],
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-            skills = ["agent-team-plan", "plan-assemble", "plan-decompose", "plan-recon", "plan-scope", "plan-verify"]
+            skills = ["agent-team-plan", "agent-team-run", "plan-assemble", "plan-decompose", "plan-recon", "plan-scope", "plan-verify"]
             base = repo / ".claude/skills"
             self.assertEqual(sorted(p.name for p in base.iterdir()), skills)
             skill = (base / "plan-verify/SKILL.md").read_text()

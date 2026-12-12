@@ -4,7 +4,9 @@
   run_board.py start <plan.md>        begin a run (the governor calls this)
   run_board.py finish [--status S]    end the current run (done, stopped or failed)
   run_board.py watch [--once] [--no-color] [--repo PATH]
-                                      show the live board for the current repository
+                                      show the live board in this terminal
+  run_board.py serve [--port N] [--repo PATH]
+                                      serve the live board as a web page (default port 4787)
 
 Worker activity is recorded by run_hook.py, which Claude Code calls when the
 governor starts or finishes an agent. The board reads those events and redraws
@@ -262,91 +264,131 @@ def pad(s, width):
     return s + " " * max(0, width - visible_len(s))
 
 
-def stage_cell(label, job, now, p):
+# ---------- snapshot (shared by the terminal and web boards) ----------
+
+def stage_view(job, now):
     if not job:
-        return pad(p(f"{label} ·", "grey"), 24)
-    model = short_model(job.get("resolved") or job.get("model"))
-    m = p(f"{model:<6}", MODEL_COLOUR.get(model, "bold"))
-    dur = fmt_dur(job_seconds(job, now))
+        return {"state": "none"}
     if job["status"] == "running":
-        sym = p(SPINNER[int(now * 4) % 4], "yellow", "bold")
+        st = "running"
     elif job["verdict"] in ("FAIL", "BLOCKED"):
-        sym = p("✖", "red", "bold")
+        st = "fail"
+    elif job["verdict"] == "PASS":
+        st = "pass"
     else:
-        sym = p("✔", "green")
-    if label == "review" and job["status"] == "done" and job["verdict"] in ("PASS", "FAIL"):
-        sym = p(job["verdict"], "green" if job["verdict"] == "PASS" else "red", "bold")
-    return pad(f"{label} {sym} {m} {p(dur, 'dim')}", 24)
+        st = "done"
+    return {"state": st, "model": short_model(job.get("resolved") or job.get("model")),
+            "secs": int(job_seconds(job, now)), "verdict": job["verdict"]}
 
 
-def render(state, now, p, width=120):
-    start = state["start"] or {}
-    jobs = state["jobs"]
-    fin = state["finish"]
-    lines = []
-    elapsed = fmt_dur(((fin or {}).get("ts") or now) - start.get("ts", now))
-    run_status = (fin or {}).get("status", "running")
-    status_col = {"running": "yellow", "done": "green"}.get(run_status, "red")
-    lines.append(p(" agent-team ▸ ", "bold") + p(start.get("title", "?"), "bold"))
-    lines.append(p(f" {start.get('plan', '')} · run {start.get('run', '')} · {elapsed} · ", "dim")
-                 + p(run_status, status_col, "bold"))
-    lines.append("")
-
+def snapshot(root, now=None):
+    """Everything both boards show, as plain data."""
+    now = now or time.time()
+    run = current_run(root)
+    if not run:
+        return {"run": None, "repo": str(root)}
+    state = fold(load_events(run))
+    start, fin, jobs = state["start"] or {}, state["finish"], state["jobs"]
     views = {u["id"]: unit_view(u, jobs) for u in state["units"]}
     passed = {uid for uid, v in views.items() if v["status"] == "passed"}
-    waves = sorted({u["wave"] for u in state["units"] if u.get("wave") is not None})
-    for w in waves:
+
+    waves = []
+    for w in sorted({u["wave"] for u in state["units"] if u.get("wave") is not None}):
         units = [u for u in state["units"] if u["wave"] == w]
         sts = [views[u["id"]]["status"] for u in units]
         if all(s == "passed" for s in sts):
-            badge = p("✔ done", "green")
+            status = "done"
         elif all(s == "waiting" for s in sts):
-            badge = p("· waiting", "grey")
-        elif any(s in ("failed", "blocked") for s in sts) and not any(s == "running" for s in sts):
-            badge = p("✖ needs fixes", "red")
+            status = "waiting"
+        elif any(s in ("failed", "blocked") for s in sts) and "running" not in sts:
+            status = "needs fixes"
         else:
-            badge = p("● in progress", "yellow")
-        lines.append(f" {p(f'WAVE {w}', 'bold')} {badge}")
+            status = "in progress"
+        rows = []
         for u in units:
             v = views[u["id"]]
-            name = u["name"] if len(u["name"]) <= 26 else u["name"][:25] + "…"
-            head = f"   {pad(p(u['id'], 'bold'), 4)} {pad(name, 27)}"
-            if v["status"] == "waiting":
-                missing = [d for d in u.get("deps", []) if d not in passed]
-                note = f"waiting for {', '.join(missing)}" if missing else "queued"
-                lines.append(head + p(note, "grey"))
-                continue
-            cells = " ".join(stage_cell(label, v["stages"][role], now, p) for role, label in ROLES)
-            extra = p(f" round {v['round'] + 1}", "yellow") if v["round"] else ""
-            lines.append(head + cells + extra)
-        lines.append("")
+            missing = [d for d in u.get("deps", []) if d not in passed]
+            rows.append({
+                "id": u["id"], "name": u["name"], "covers": u.get("covers", []),
+                "status": v["status"], "round": v["round"] + 1,
+                "waiting_for": missing if v["status"] == "waiting" else [],
+                "stages": [dict(stage_view(v["stages"][role], now), label=label) for role, label in ROLES],
+            })
+        waves.append({"wave": w, "status": status, "units": rows})
 
     finals = [j for j in jobs if (j["unit"] or "").upper() == "FINAL" or j["role"] == "final-reviewer"]
-    if finals:
-        last = finals[-1]
-        count = f" attempt {len(finals)}" if len(finals) > 1 else ""
-        lines.append(f" {p('FINAL REVIEW', 'bold')}{count}  " + stage_cell("review", last, now, p))
-    else:
-        lines.append(f" {p('FINAL REVIEW', 'bold')} {p('· waiting', 'grey')}")
-
     known = {u["id"] for u in state["units"]}
-    stray = [j for j in jobs if base_unit(j["unit"]) not in known and j not in finals]
-    if stray:
-        lines.append(p(f" {len(stray)} agent(s) without a Unit: line in their brief", "grey"))
-
-    running = [j for j in jobs if j["status"] == "running"]
-    done = [j for j in jobs if j["status"] == "done"]
 
     def tally(js):
         counts = {}
         for j in js:
             m = short_model(j.get("resolved") or j.get("model"))
             counts[m] = counts.get(m, 0) + 1
-        return ", ".join(p(f"{m} ×{n}", MODEL_COLOUR.get(m, "bold")) for m, n in sorted(counts.items())) or "none"
+        return dict(sorted(counts.items()))
 
-    lines.append("")
-    lines.append(f" {p('now', 'bold')} {len(running)} running: {tally(running)}    "
-                 f"{p('finished', 'bold')} {len(done)}: {tally(done)}")
+    return {
+        "run": start.get("run"), "repo": str(root), "title": start.get("title", "?"),
+        "plan": start.get("plan", ""), "status": (fin or {}).get("status", "running"),
+        "elapsed": int(((fin or {}).get("ts") or now) - start.get("ts", now)),
+        "waves": waves,
+        "final": dict(stage_view(finals[-1], now), label="review", attempts=len(finals)) if finals else None,
+        "stray": sum(1 for j in jobs if base_unit(j["unit"]) not in known and j not in finals),
+        "running": tally([j for j in jobs if j["status"] == "running"]),
+        "finished": tally([j for j in jobs if j["status"] == "done"]),
+        "now": now,
+    }
+
+
+# ---------- terminal board ----------
+
+def stage_cell(st, now, p):
+    label = st["label"]
+    if st["state"] == "none":
+        return pad(p(f"{label} ·", "grey"), 24)
+    model = st["model"]
+    m = p(f"{model:<6}", MODEL_COLOUR.get(model, "bold"))
+    sym = {"running": p(SPINNER[int(now * 4) % 4], "yellow", "bold"),
+           "fail": p("✖", "red", "bold"), "pass": p("✔", "green"), "done": p("✔", "green")}[st["state"]]
+    if label == "review" and st["verdict"] in ("PASS", "FAIL") and st["state"] != "running":
+        sym = p(st["verdict"], "green" if st["verdict"] == "PASS" else "red", "bold")
+    return pad(f"{label} {sym} {m} {p(fmt_dur(st['secs']), 'dim')}", 24)
+
+
+def render(snap, p):
+    now = snap["now"]
+    status_col = {"running": "yellow", "done": "green"}.get(snap["status"], "red")
+    lines = [p(" agent-team ▸ ", "bold") + p(snap["title"], "bold"),
+             p(f" {snap['plan']} · run {snap['run']} · {fmt_dur(snap['elapsed'])} · ", "dim")
+             + p(snap["status"], status_col, "bold"), ""]
+    badges = {"done": p("✔ done", "green"), "waiting": p("· waiting", "grey"),
+              "needs fixes": p("✖ needs fixes", "red"), "in progress": p("● in progress", "yellow")}
+    for w in snap["waves"]:
+        lines.append(f" {p('WAVE ' + str(w['wave']), 'bold')} {badges[w['status']]}")
+        for u in w["units"]:
+            name = u["name"] if len(u["name"]) <= 26 else u["name"][:25] + "…"
+            head = f"   {pad(p(u['id'], 'bold'), 4)} {pad(name, 27)}"
+            if u["status"] == "waiting":
+                note = f"waiting for {', '.join(u['waiting_for'])}" if u["waiting_for"] else "queued"
+                lines.append(head + p(note, "grey"))
+                continue
+            cells = " ".join(stage_cell(st, now, p) for st in u["stages"])
+            extra = p(f" round {u['round']}", "yellow") if u["round"] > 1 else ""
+            lines.append(head + cells + extra)
+        lines.append("")
+    final = snap["final"]
+    if final:
+        count = f" attempt {final['attempts']}" if final["attempts"] > 1 else ""
+        lines.append(f" {p('FINAL REVIEW', 'bold')}{count}  " + stage_cell(final, now, p))
+    else:
+        lines.append(f" {p('FINAL REVIEW', 'bold')} {p('· waiting', 'grey')}")
+    if snap["stray"]:
+        lines.append(p(f" {snap['stray']} agent(s) without a Unit: line in their brief", "grey"))
+
+    def tally(counts):
+        return ", ".join(p(f"{m} ×{n}", MODEL_COLOUR.get(m, "bold")) for m, n in counts.items()) or "none"
+
+    lines += ["", f" {p('now', 'bold')} {sum(snap['running'].values())} running: {tally(snap['running'])}    "
+                  f"{p('finished', 'bold')} {sum(snap['finished'].values())}: {tally(snap['finished'])}"]
     return lines
 
 
@@ -358,13 +400,11 @@ def cmd_watch(once, color, repo):
         out.write("\x1b[?25l")  # hide cursor
     try:
         while True:
-            run = current_run(root)
-            now = time.time()
-            if run:
-                lines = render(fold(load_events(run)), now, p, shutil.get_terminal_size((120, 40)).columns)
+            snap = snapshot(root)
+            if snap["run"]:
+                lines = render(snap, p)
             else:
-                lines = [p(" agent-team", "bold"),
-                         f" No run yet in {root}.",
+                lines = [p(" agent-team", "bold"), f" No run yet in {root}.",
                          " The board starts when the governor begins executing a plan."]
             frame = "\n".join(lines) + "\n"
             if once:
@@ -380,6 +420,48 @@ def cmd_watch(once, color, repo):
             out.write("\x1b[?25h\n")
 
 
+# ---------- web board ----------
+
+def cmd_serve(repo, port):
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    root = repo_root(repo or ".")
+    page = (HERE / "board.html").read_bytes()
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path.split("?")[0] == "/state.json":
+                body, ctype = json.dumps(snapshot(root)).encode(), "application/json"
+            elif self.path.split("?")[0] in ("/", "/index.html"):
+                body, ctype = page, "text/html; charset=utf-8"
+            else:
+                self.send_error(404)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *args):
+            pass
+
+    server = None
+    for candidate in range(port, port + 20):
+        try:
+            server = ThreadingHTTPServer(("127.0.0.1", candidate), Handler)
+            break
+        except OSError:
+            continue
+    if not server:
+        sys.exit(f"no free port between {port} and {port + 19}")
+    print(f"Board: http://127.0.0.1:{server.server_address[1]}  (watching {root}; Ctrl+C to stop)", flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+
+
 def main(argv):
     if not argv or argv[0] in ("-h", "--help"):
         print(__doc__.strip())
@@ -390,6 +472,10 @@ def main(argv):
     elif cmd == "finish":
         status = rest[rest.index("--status") + 1] if "--status" in rest else "done"
         cmd_finish(status)
+    elif cmd == "serve":
+        repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
+        port = int(rest[rest.index("--port") + 1]) if "--port" in rest else 4787
+        cmd_serve(repo, port)
     elif cmd == "watch":
         repo = rest[rest.index("--repo") + 1] if "--repo" in rest else None
         color = "--no-color" not in rest and sys.stdout.isatty()

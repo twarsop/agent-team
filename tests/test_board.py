@@ -153,6 +153,39 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(events.read_text(), before)
         self.assertIn("stopped", self.board())
 
+    def test_web_board(self):
+        import socket
+        import urllib.request
+        self.cli("install", "--global")
+        self.start()
+        self.agent("U1-b", "implementer", "U1", "STATUS: DONE")
+        self.agent("U2-b", "implementer", "U2")
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
+        proc = subprocess.Popen([sys.executable, str(self.src / "bin/agent-team"), "watch", "--web",
+                                 "--port", str(port), "--repo", str(self.repo)],
+                                env=self.env, stdout=subprocess.PIPE, text=True)
+        try:
+            line = proc.stdout.readline()
+            self.assertIn("Board: http://127.0.0.1:", line)
+            url = line.split()[1]
+            snap = json.loads(urllib.request.urlopen(url + "/state.json", timeout=5).read())
+            self.assertEqual(snap["title"], "Add password reset by email")
+            units = {u["id"]: u for w in snap["waves"] for u in w["units"]}
+            self.assertEqual(units["U1"]["stages"][0]["state"], "done")
+            self.assertEqual(units["U2"]["stages"][0]["state"], "running")
+            self.assertEqual(units["U3"]["waiting_for"], ["U1", "U2"])
+            self.assertEqual(snap["running"], {"sonnet": 1})
+            page = urllib.request.urlopen(url + "/", timeout=5).read().decode()
+            self.assertIn("<!DOCTYPE html>", page)
+            self.assertIn("state.json", page)
+            with self.assertRaises(Exception):
+                urllib.request.urlopen(url + "/../../etc/passwd", timeout=5)
+        finally:
+            proc.terminate()
+            proc.wait(timeout=5)
+
     def test_new_run_abandons_unfinished_one(self):
         self.cli("install", "--global")
         self.start()

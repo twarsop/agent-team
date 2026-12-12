@@ -10,6 +10,7 @@ Usage:
   agent-team status (--global | <repo>)
   agent-team validate-plan <plan.md> [--ready] [--write-diagram]
   agent-team watch [--repo PATH] [--once]   live board of the governor's current run
+  agent-team watch --web [--port N]         the same board as a web page
 
 The global install (recommended) puts one copy in ~/.claude, so every
 repository uses the same version. Per-repo installs are optional, for teams that
@@ -187,6 +188,8 @@ def planned_files(ctx):
     for name in ("run_board.py", "run_hook.py"):
         shebang, rest = (ROOT / "board" / name).read_text().split("\n", 1)
         files[f"{STATE_DIR}/{name}"] = f"{shebang}\n{header('hash')}\n{rest}"
+    html = (ROOT / "board" / "board.html").read_text()
+    files[f"{STATE_DIR}/board.html"] = html.replace("<html lang=\"en\">", "<html lang=\"en\">\n" + header(), 1)
     team = {rc["name"]: ctx.cfg["tiers"][rc["tier"]].get("claude_model", "")
             for rc in ctx.cfg["roles"].values() if not rc.get("main_session")}
     files[f"{STATE_DIR}/team.json"] = json.dumps(team, indent=2) + "\n"
@@ -366,7 +369,8 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
     print("  Execute: claude --agent governor" + (" (now the default)" if set_agent else "")
           + ', then "Execute the plan at .agent-team/plans/<plan>.md"')
     print("  Plans are saved in <repo>/.agent-team/plans/ as YYYY-MM-DD-HHMM-<slug>.md; the governor requires one.")
-    print("  Watch:   agent-team watch   (in a second terminal, from the repository, while the governor runs)")
+    print("  Watch:   agent-team watch (terminal) or agent-team watch --web (browser)")
+    print("  Desktop app: /agent-team-run opens the board in the Browser pane and starts the governor")
     if mode == "global":
         print("  Updates:     git pull in", ROOT, "(rebuilds automatically), or: agent-team update")
         print("  Per-repo settings: <repo>/.agent-team/config.toml, read by the governor at start-up")
@@ -473,10 +477,15 @@ def cmd_status(args):
 
 
 def cmd_watch(args):
-    argv = ["watch"] + (["--once"] if args.once else []) + (["--no-color"] if args.no_color else [])
+    if args.web:
+        argv = ["serve", "--port", str(args.port)]
+    else:
+        argv = ["watch"] + (["--once"] if args.once else []) + (["--no-color"] if args.no_color else [])
     if args.repo:
         argv += ["--repo", args.repo]
-    sys.exit(subprocess.run([sys.executable, str(ROOT / "board" / "run_board.py"), *argv]).returncode)
+    # Replace this process with the board, so stopping it (Ctrl+C or a kill) stops the board too.
+    board = str(ROOT / "board" / "run_board.py")
+    os.execv(sys.executable, [sys.executable, board, *argv])
 
 
 def cmd_validate_plan(args):
@@ -528,6 +537,8 @@ def main():
     w.add_argument("--repo", help="repository to watch (default: the current one)")
     w.add_argument("--once", action="store_true", help="print the board once and exit")
     w.add_argument("--no-color", action="store_true")
+    w.add_argument("--web", action="store_true", help="serve the board as a web page instead (for a browser or the desktop app's Browser pane)")
+    w.add_argument("--port", type=int, default=4787, help="first port to try with --web (default 4787)")
     w.set_defaults(func=cmd_watch)
 
     args = ap.parse_args()

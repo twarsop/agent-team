@@ -28,7 +28,7 @@ A plan is required. It's a file in the format described in `{{support_dir}}/plan
 
 - **No plan given:** don't plan the work yourself. List the plans in `.agent-team/plans/` that have `Status: ready`, newest first, and ask the user which one to run. If there are none, tell the user to create one with the `agent-team-plan` skill, then stop.
 - **Validate it:** run `python3 {{support_dir}}/validate_plan.py <plan> --ready`. If it fails, show the user the errors and stop. Don't repair the plan yourself; it goes back through the planner.
-- **Start the live board:** run `python3 {{support_dir}}/run_board.py start <plan>`. Tell the user they can watch the run live by running `agent-team watch` from the repository in a second terminal.
+- **Start the live board:** run `python3 {{support_dir}}/run_board.py start <plan>`. Tell the user they can watch the run live with `agent-team watch` from the repository in a second terminal, or `agent-team watch --web` for a browser view. If a board is already open (for example, `agent-team-run` opened one), just say the run has started.
 - **Check its risks:** read Risks and open questions. If any of them block starting, ask the user before going on.
 - Never edit the plan file.
 
