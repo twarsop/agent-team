@@ -236,17 +236,30 @@ def load_events(run):
 
 
 def fold(events):
-    state = {"start": None, "finish": None, "jobs": [], "units": []}
+    state = {"start": None, "finish": None, "jobs": [], "units": [], "gov_path": None}
     by_id, by_agent, early_stops = {}, {}, {}
 
     def finish_job(job, verdict, resolved=None, ms=None, ts=None):
-        if job["status"] == "done":
-            return
-        job.update(status="done", end=ts)
-        job["verdict"] = verdict or job.get("verdict")
+        if job["status"] != "done":
+            job.update(status="done", end=ts)
+        job["verdict"] = job.get("verdict") or verdict
         job["resolved"] = resolved or job.get("resolved")
         if ms:
             job["ms"] = ms
+
+    def bind(job, agent, path):
+        """Attach a subagent id and transcript to a job. A firm binding (from the
+        Agent tool's own result) overrides a guess made at SubagentStart."""
+        if not agent:
+            return
+        other = by_agent.get(agent)
+        if other is not None and other is not job:
+            other["agent"], other["path"] = None, None
+        if job.get("agent") and job["agent"] != agent:
+            by_agent.pop(job["agent"], None)
+        job["agent"] = agent
+        job["path"] = path or job.get("path")
+        by_agent[agent] = job
 
     for ev in events:
         e = ev.get("e")
@@ -255,13 +268,24 @@ def fold(events):
             state["units"] = ev.get("units", [])
         elif e == "run_finish":
             state["finish"] = ev
+        elif e == "gov":
+            state["gov_path"] = ev.get("path")
         elif e == "agent_start":
             job = {"id": ev.get("id"), "role": ev.get("role"), "unit": ev.get("unit"),
                    "model": ev.get("model"), "start": ev["ts"], "status": "running",
-                   "verdict": None, "resolved": None, "ms": None, "end": None}
+                   "verdict": None, "resolved": None, "ms": None, "end": None,
+                   "agent": None, "path": None, "fallback": None}
             state["jobs"].append(job)
             if job["id"]:
                 by_id[job["id"]] = job
+        elif e == "agent_seen":
+            # Best guess: the oldest running job of this role that has no subagent yet.
+            if ev.get("agent") in by_agent:
+                continue
+            for job in state["jobs"]:
+                if job["role"] == ev.get("role") and job["status"] == "running" and not job.get("agent"):
+                    bind(job, ev.get("agent"), ev.get("path"))
+                    break
         elif e in ("agent_bg", "agent_end"):
             job = by_id.get(ev.get("id"))
             if not job:
@@ -269,20 +293,161 @@ def fold(events):
             agent = ev.get("agent")
             if ev.get("resolved"):
                 job["resolved"] = ev["resolved"]
-            if agent:
-                by_agent[agent] = job
+            bind(job, agent, ev.get("path"))
             if e == "agent_end":
-                finish_job(job, ev.get("verdict"), ev.get("resolved"), ev.get("ms"), ev["ts"])
+                if ev.get("usage"):
+                    job["fallback"] = ev["usage"]
+                stop = early_stops.pop(agent, None)
+                finish_job(job, ev.get("verdict") or (stop or {}).get("verdict"), ev.get("resolved"),
+                           ev.get("ms"), ev["ts"])
+                if stop and stop.get("path"):
+                    job["path"] = job["path"] or stop["path"]
             elif agent in early_stops:
                 stop = early_stops.pop(agent)
+                if stop.get("path"):
+                    job["path"] = stop["path"]
                 finish_job(job, stop.get("verdict"), ts=stop["ts"])
         elif e == "agent_stop":
             job = by_agent.get(ev.get("agent"))
             if job:
+                if ev.get("path"):
+                    job["path"] = ev["path"]
                 finish_job(job, ev.get("verdict"), ts=ev["ts"])
             else:
                 early_stops[ev.get("agent")] = ev
     return state
+
+
+# ---------- token and plan usage ----------
+
+TOKEN_FIELDS = (("input", "input_tokens"), ("output", "output_tokens"),
+                ("cache_write", "cache_creation_input_tokens"), ("cache_read", "cache_read_input_tokens"))
+_TRANSCRIPTS = {}
+
+
+def zero_tokens():
+    return {k: 0 for k, _ in TOKEN_FIELDS}
+
+
+def add_tokens(acc, usage):
+    for k, src in TOKEN_FIELDS:
+        acc[k] += int(usage.get(src) or usage.get(k) or 0)
+    return acc
+
+
+def token_total(acc):
+    return sum(acc.values())
+
+
+def iso_ts(value):
+    from datetime import datetime
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def transcript_tokens(path, since=None):
+    """{model: token counts} for one transcript. Read incrementally and cached, so
+    re-reading a growing transcript every second only parses the new lines."""
+    if not path or not os.path.isfile(path):
+        return None
+    cache = _TRANSCRIPTS.setdefault((path, since), {"offset": 0, "msgs": {}})
+    size = os.path.getsize(path)
+    if size < cache["offset"]:
+        cache.update(offset=0, msgs={})
+    with open(path, "rb") as f:
+        f.seek(cache["offset"])
+        chunk = f.read()
+    end = chunk.rfind(b"\n")
+    if end >= 0:
+        for line in chunk[:end].splitlines():
+            try:
+                rec = json.loads(line)
+            except ValueError:
+                continue
+            msg = rec.get("message") if isinstance(rec, dict) else None
+            if rec.get("type") != "assistant" or not isinstance(msg, dict) or not isinstance(msg.get("usage"), dict):
+                continue
+            if since and (iso_ts(rec.get("timestamp")) or since) < since:
+                continue
+            model = msg.get("model") or ""
+            if model.startswith("<"):  # synthetic messages carry no real usage
+                continue
+            # A response is written as several lines with the same message id; count it once.
+            cache["msgs"][msg.get("id") or rec.get("uuid") or id(rec)] = (model, msg["usage"])
+        cache["offset"] += end + 1
+    totals = {}
+    for model, usage in cache["msgs"].values():
+        add_tokens(totals.setdefault(short_model(model), zero_tokens()), usage)
+    return totals
+
+
+def job_tokens(job):
+    """(model -> tokens, exact?) for one agent."""
+    found = transcript_tokens(job.get("path"))
+    if found is not None:
+        return found, True
+    if job.get("fallback"):
+        model = short_model(job.get("resolved") or job.get("model"))
+        return {model: add_tokens(zero_tokens(), job["fallback"])}, False
+    return {}, job["status"] == "running"
+
+
+def load_usage_samples():
+    f = Path.home() / ".agent-team" / "usage.jsonl"
+    samples = []
+    if f.is_file():
+        for line in f.read_text().splitlines():
+            try:
+                samples.append(json.loads(line))
+            except ValueError:
+                pass
+    return samples
+
+
+def window_usage(samples, key, start, end):
+    """Current use of one plan window, and how much it grew during the run."""
+    seq = [s for s in samples if isinstance(s.get(key), dict) and s[key].get("used_percentage") is not None]
+    if not seq:
+        return None
+    cur = seq[-1]
+    before = [s for s in seq if s["ts"] <= start]
+    base = before[-1] if before else next((s for s in seq if s["ts"] >= start), None)
+    delta = None
+    if base is not None:
+        delta, prev = 0.0, base
+        for s in seq[seq.index(base) + 1:]:
+            if end and s["ts"] > end:
+                break
+            if s[key].get("resets_at") != prev[key].get("resets_at"):
+                delta += s[key]["used_percentage"]  # the window reset during the run
+            else:
+                delta += s[key]["used_percentage"] - prev[key]["used_percentage"]
+            prev = s
+        delta = round(delta, 1)
+    return {"now": round(cur[key]["used_percentage"], 1), "resets_at": cur[key].get("resets_at"),
+            "delta": delta, "updated": cur["ts"]}
+
+
+def plan_usage(start, end):
+    samples = load_usage_samples()
+    if not samples:
+        return None
+    five = window_usage(samples, "five", start, end)
+    seven = window_usage(samples, "seven", start, end)
+    cost = None
+    costs = [s for s in samples if s.get("cost") is not None]
+    if costs:
+        cur = costs[-1]
+        same = [s for s in costs if s.get("session") == cur.get("session") and s["ts"] <= start]
+        later = [s for s in costs if s.get("session") == cur.get("session") and s["ts"] >= start]
+        base = same[-1] if same else (later[0] if later else None)
+        if base is not None:
+            cost = round(cur["cost"] - base["cost"], 2)
+    if not five and not seven and cost is None:
+        return None
+    return {"five_hour": five, "seven_day": seven, "cost": cost}
 
 
 def base_unit(unit):
@@ -346,6 +511,15 @@ def fmt_dur(seconds):
     return f"{seconds // 60}m{seconds % 60:02d}" if seconds < 3600 else f"{seconds // 3600}h{seconds % 3600 // 60:02d}"
 
 
+def fmt_tokens(n):
+    n = int(n or 0)
+    if n >= 1_000_000:
+        return f"{n / 1_000_000:.2f}M"
+    if n >= 1_000:
+        return f"{n / 1_000:.1f}k"
+    return str(n)
+
+
 def job_seconds(job, now):
     if job["status"] == "running":
         return now - job["start"]
@@ -387,7 +561,44 @@ def snapshot(root, now=None):
         return {"run": None, "repo": str(root)}
     state = fold(load_events(run))
     start, fin, jobs = state["start"] or {}, state["finish"], state["jobs"]
+    run_start = start.get("ts", now)
+    run_end = (fin or {}).get("ts")
     views = {u["id"]: unit_view(u, jobs) for u in state["units"]}
+
+    # Tokens: every worker's transcript, plus the governor's own since the run began.
+    models, exact = {}, True
+    for j in jobs:
+        per_model, ok = job_tokens(j)
+        exact = exact and ok
+        j["tokens"] = token_total({k: sum(v[k] for v in per_model.values()) for k, _ in TOKEN_FIELDS}) if per_model else 0
+        planned = short_model(j.get("resolved") or j.get("model"))
+        for m in per_model or {planned: zero_tokens()}:
+            row = models.setdefault(m, {"model": m, "roles": set(), "agents": 0, "running": 0, "secs": 0,
+                                        "tokens": zero_tokens()})
+            if per_model:
+                add_tokens(row["tokens"], per_model[m])
+        row = models.setdefault(planned, {"model": planned, "roles": set(), "agents": 0, "running": 0, "secs": 0,
+                                          "tokens": zero_tokens()})
+        row["roles"].add(j["role"])
+        row["agents"] += 1
+        row["running"] += j["status"] == "running"
+        row["secs"] += job_seconds(j, now)
+    gov = transcript_tokens(state.get("gov_path"), since=run_start) if state.get("gov_path") else None
+    for m, counts in (gov or {}).items():
+        row = models.setdefault(m, {"model": m, "roles": set(), "agents": 0, "running": 0, "secs": 0,
+                                    "tokens": zero_tokens()})
+        row["roles"].add("governor")
+        add_tokens(row["tokens"], counts)
+    totals = zero_tokens()
+    for row in models.values():
+        add_tokens(totals, row["tokens"])
+    grand = token_total(totals) or 1
+    model_rows = []
+    order = {"opus": 0, "sonnet": 1, "haiku": 2}
+    for row in sorted(models.values(), key=lambda r: (order.get(r["model"], 9), r["model"])):
+        model_rows.append(dict(row, roles=sorted(row["roles"]), secs=int(row["secs"]),
+                               total=token_total(row["tokens"]),
+                               share=round(100 * token_total(row["tokens"]) / grand)))
     passed = {uid for uid, v in views.items() if v["status"] == "passed"}
 
     waves = []
@@ -406,8 +617,10 @@ def snapshot(root, now=None):
         for u in units:
             v = views[u["id"]]
             missing = [d for d in u.get("deps", []) if d not in passed]
+            unit_jobs = [j for j in jobs if base_unit(j["unit"]) == u["id"]]
             rows.append({
                 "id": u["id"], "name": u["name"], "covers": u.get("covers", []),
+                "tokens": sum(j.get("tokens", 0) for j in unit_jobs),
                 "status": v["status"], "round": v["round"] + 1,
                 "waiting_for": missing if v["status"] == "waiting" else [],
                 "stages": [dict(stage_view(v["stages"][role], now), label=label) for role, label in ROLES],
@@ -433,6 +646,19 @@ def snapshot(root, now=None):
         "stray": sum(1 for j in jobs if base_unit(j["unit"]) not in known and j not in finals),
         "running": tally([j for j in jobs if j["status"] == "running"]),
         "finished": tally([j for j in jobs if j["status"] == "done"]),
+        "stats": {
+            "units_total": len(state["units"]),
+            "units_passed": len(passed),
+            "waves_total": len(waves),
+            "wave_now": next((w["wave"] for w in waves if w["status"] != "done"), None),
+            "final_passed": bool(finals) and finals[-1]["status"] == "done" and finals[-1]["verdict"] == "PASS",
+            "agents_running": sum(1 for j in jobs if j["status"] == "running"),
+            "agents_finished": sum(1 for j in jobs if j["status"] == "done"),
+            "tokens": dict(totals, total=token_total(totals)),
+            "tokens_exact": exact,
+            "plan": plan_usage(run_start, run_end),
+        },
+        "models": model_rows,
         "now": now,
     }
 
@@ -458,6 +684,31 @@ def render(snap, p):
     lines = [p(" agent-team ▸ ", "bold") + p(snap["title"], "bold"),
              p(f" {snap['plan']} · run {snap['run']} · {fmt_dur(snap['elapsed'])} · ", "dim")
              + p(snap["status"], status_col, "bold"), ""]
+    st = snap["stats"]
+    plan = st.get("plan") or {}
+    five, seven = plan.get("five_hour"), plan.get("seven_day")
+    session = "n/a"
+    if five:
+        session = f"{five['now']:.0f}%" + (f" (+{five['delta']:.0f}% this run)" if five.get("delta") is not None else "")
+    parts = [
+        p("time ", "dim") + p(fmt_dur(snap["elapsed"]), "bold"),
+        p("units ", "dim") + p(f"{st['units_passed']}/{st['units_total']} passed", "bold"),
+        p("agents ", "dim") + p(f"{st['agents_running']} running", "yellow" if st["agents_running"] else "bold")
+        + p(f" · {st['agents_finished']} done", "dim"),
+        p("tokens ", "dim") + p(fmt_tokens(st["tokens"]["total"]), "bold"),
+        p("5h session ", "dim") + p(session, "bold"),
+    ]
+    if seven:
+        parts.append(p("week ", "dim") + p(f"{seven['now']:.0f}%", "bold"))
+    lines.insert(2, " " + p("  │  ", "grey").join(parts))
+    for i, m in enumerate(snap["models"]):
+        tok, share = m["tokens"], m["share"]
+        name = pad(p(m["model"], MODEL_COLOUR.get(m["model"], "bold"), "bold"), 7)
+        detail = (f"out {fmt_tokens(tok['output'])} · in {fmt_tokens(tok['input'])} · "
+                  f"cache {fmt_tokens(tok['cache_read'] + tok['cache_write'])}")
+        agents = f"{m['agents']} agent{'s' if m['agents'] != 1 else ''}" if m["agents"] else ""
+        lines.insert(3 + i, f"   {name} {pad(fmt_tokens(m['total']) + ' tokens', 15)}{p(f'{share:>3}%', 'dim')}  "
+                            f"{p(detail, 'dim')}   {agents}{p('  ' + ', '.join(m['roles']), 'grey')}")
     badges = {"done": p("✔ done", "green"), "waiting": p("· waiting", "grey"),
               "needs fixes": p("✖ needs fixes", "red"), "in progress": p("● in progress", "yellow")}
     for w in snap["waves"]:

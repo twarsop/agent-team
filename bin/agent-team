@@ -40,7 +40,8 @@ LOCAL_CONFIG = f"{STATE_DIR}/config.toml"
 HOOK_MARK = "# agent-team: rebuild the global install after git pull"
 # Claude Code hooks that feed the live run board. SubagentStop has no matcher;
 # run_hook.py ignores anything that isn't an agent-team agent in an active run.
-BOARD_EVENTS = [("PreToolUse", "Agent"), ("PostToolUse", "Agent"), ("SubagentStop", None)]
+BOARD_EVENTS = [("PreToolUse", "Agent"), ("PostToolUse", "Agent"), ("SubagentStart", None), ("SubagentStop", None)]
+STATUSLINE_PREVIOUS = f"{STATE_DIR}/statusline-previous.json"
 
 # Where things go, relative to the target (a repo, or your home folder for --global).
 AGENTS_DIR = ".claude/agents"
@@ -65,6 +66,11 @@ LOCAL_CONFIG_TEMPLATE = """# agent-team overrides. Re-run the install after edit
 # max_fix_rounds = 3
 # max_final_reviews = 2
 # test_command = "npm test"
+
+# Live board:
+# [board]
+# open = "auto"        # auto, browser, tmux or none
+# statusline = true    # global install only: record plan usage via the status line
 
 # Change models per tier:
 # [tiers.high]
@@ -185,14 +191,15 @@ def planned_files(ctx):
     files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n{header('hash')}\n{rest}"
 
     # Live run board: the hook script, the viewer, and the role -> model map the hook uses.
-    for name in ("run_board.py", "run_hook.py"):
+    for name in ("run_board.py", "run_hook.py", "statusline.py"):
         shebang, rest = (ROOT / "board" / name).read_text().split("\n", 1)
         files[f"{STATE_DIR}/{name}"] = f"{shebang}\n{header('hash')}\n{rest}"
     html = (ROOT / "board" / "board.html").read_text()
     files[f"{STATE_DIR}/board.html"] = html.replace("<html lang=\"en\">", "<html lang=\"en\">\n" + header(), 1)
-    team = {rc["name"]: ctx.cfg["tiers"][rc["tier"]].get("claude_model", "")
-            for rc in ctx.cfg["roles"].values() if not rc.get("main_session")}
-    files[f"{STATE_DIR}/team.json"] = json.dumps(team, indent=2) + "\n"
+    workers = {rc["name"]: ctx.cfg["tiers"][rc["tier"]].get("claude_model", "")
+               for rc in ctx.cfg["roles"].values() if not rc.get("main_session")}
+    governor = next(rc["name"] for rc in ctx.cfg["roles"].values() if rc.get("main_session"))
+    files[f"{STATE_DIR}/team.json"] = json.dumps({"workers": workers, "governor": governor}, indent=2) + "\n"
     for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
         raw = (skill / "SKILL.md").read_text()
         files[f"{SKILLS_DIR}/{skill.name}/SKILL.md"] = skill_with_header(render(raw, ctx))
@@ -271,6 +278,43 @@ def apply_board_hooks(data, command=None):
     return data
 
 
+def statusline_command(ctx):
+    return f'python3 "{ctx.target / STATE_DIR / "statusline.py"}"'
+
+
+def is_our_statusline(value):
+    return isinstance(value, dict) and "statusline.py" in str(value.get("command", "")) and STATE_DIR in str(value.get("command", ""))
+
+
+def apply_statusline(data, ctx, plan, enable):
+    """Point Claude Code's status line at agent-team's, which records plan usage for
+    the board and then runs the user's previous status line unchanged."""
+    current = data.get("statusLine")
+    prev_file = ctx.target / STATUSLINE_PREVIOUS
+    if enable:
+        if is_our_statusline(current):
+            return data
+        plan.write(prev_file, json.dumps({"statusLine": current}, indent=2) + "\n",
+                   "update" if prev_file.exists() else "create")
+        new = dict(current) if isinstance(current, dict) else {}
+        new.update(type="command", command=statusline_command(ctx))
+        data["statusLine"] = new
+    elif is_our_statusline(current):
+        restore_statusline(data, prev_file, plan)
+    return data
+
+
+def restore_statusline(data, prev_file, plan):
+    previous = None
+    if prev_file.exists():
+        previous = json.loads(prev_file.read_text()).get("statusLine")
+        plan.delete(prev_file)
+    if previous:
+        data["statusLine"] = previous
+    else:
+        data.pop("statusLine", None)
+
+
 def resolve_target(args):
     if getattr(args, "global_", False):
         if args.target:
@@ -334,6 +378,9 @@ def install(target, mode, default_governor=False, force=False, dry_run=False, qu
     except ValueError:
         sys.exit(f"{settings} isn't valid JSON; fix it and re-run.")
     data = apply_board_hooks(json.loads(json.dumps(old_settings)), board_hook_command(ctx))
+    if mode == "global":  # the status line is a user-level setting, so only the global install sets it
+        want = (cfg.get("board") or {}).get("statusline", True)
+        data = apply_statusline(data, ctx, plan, enable=bool(want))
     if default_governor:
         data["agent"] = next(rc["name"] for rc in cfg["roles"].values() if rc.get("main_session"))
         set_agent = True
@@ -443,6 +490,8 @@ def cmd_uninstall(args):
     if settings.exists():
         old = json.loads(settings.read_text())
         data = apply_board_hooks(json.loads(json.dumps(old)))
+        if is_our_statusline(data.get("statusLine")):
+            restore_statusline(data, target / STATUSLINE_PREVIOUS, plan)
         if lock.get("claude_default_agent"):
             data.pop("agent", None)
         if data != old:

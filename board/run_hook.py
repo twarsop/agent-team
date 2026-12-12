@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Claude Code hook that records agent-team worker activity for the live board.
 
-Installed for PreToolUse and PostToolUse on the Agent tool, and for SubagentStop.
+Installed for PreToolUse and PostToolUse on the Agent tool, and for SubagentStart
+and SubagentStop. Besides start/finish, it records where each agent's transcript
+is, so the board can total the tokens each model used.
 It only records anything while a run is active in the current repository
 (.agent-team/runs/current exists) and only for agent-team agents. It never
 blocks or fails a tool call: every error is swallowed and it always exits 0.
@@ -67,11 +69,35 @@ def agent_key(agent_id):
     return (key[len("agent-"):] if key.startswith("agent-") else key) or None
 
 
+def subagent_transcript(data, agent_id):
+    """Subagent transcripts live in <session transcript without .jsonl>/subagents/agent-<id>.jsonl."""
+    main = data.get("transcript_path")
+    key = agent_key(agent_id)
+    if not main or not key:
+        return None
+    main = os.path.expanduser(main)
+    base = main[:-len(".jsonl")] if main.endswith(".jsonl") else main
+    return os.path.join(base, "subagents", f"agent-{key}.jsonl")
+
+
+def note_governor(run_dir, data, governor):
+    """Record the governor's own transcript, so its tokens count too."""
+    if data.get("agent_type") != governor:
+        return
+    if data.get("agent_id"):  # the governor is running as a subagent
+        path = subagent_transcript(data, data["agent_id"])
+    else:  # the governor is the main session (claude --agent governor)
+        path = os.path.expanduser(data.get("transcript_path") or "")
+    if path:
+        append(run_dir, {"e": "gov", "path": path})
+
+
 def handle(data):
     run_dir = find_run(data.get("cwd") or os.getcwd())
     if not run_dir:
         return
-    team = json.loads((HERE / "team.json").read_text())
+    config = json.loads((HERE / "team.json").read_text())
+    team, governor = config["workers"], config["governor"]
     event = data.get("hook_event_name")
 
     if event in ("PreToolUse", "PostToolUse") and data.get("tool_name") == "Agent":
@@ -80,6 +106,7 @@ def handle(data):
         if role not in team:
             return
         if event == "PreToolUse":
+            note_governor(run_dir, data, governor)
             append(run_dir, {
                 "e": "agent_start",
                 "id": data.get("tool_use_id"),
@@ -98,6 +125,7 @@ def handle(data):
                 "id": data.get("tool_use_id"),
                 "agent": agent_key(resp.get("agentId")),
                 "resolved": resp.get("resolvedModel"),
+                "path": subagent_transcript(data, resp.get("agentId")),
             })
         else:
             append(run_dir, {
@@ -107,13 +135,27 @@ def handle(data):
                 "resolved": resp.get("resolvedModel"),
                 "verdict": parse_verdict(response_text(resp)),
                 "ms": resp.get("totalDurationMs"),
+                "path": subagent_transcript(data, resp.get("agentId")),
+                # Usage of the final request only: a fallback if the transcript can't be read.
+                "usage": resp.get("usage") if isinstance(resp.get("usage"), dict) else None,
             })
 
+    elif event == "SubagentStart" and data.get("agent_type") in team:
+        # Lets the board count a running agent's tokens before it finishes.
+        append(run_dir, {
+            "e": "agent_seen",
+            "agent": agent_key(data.get("agent_id")),
+            "role": data.get("agent_type"),
+            "path": subagent_transcript(data, data.get("agent_id")),
+        })
+
     elif event == "SubagentStop" and data.get("agent_type") in team:
+        path = data.get("agent_transcript_path")
         append(run_dir, {
             "e": "agent_stop",
             "agent": agent_key(data.get("agent_id")),
             "verdict": parse_verdict(data.get("last_assistant_message")),
+            "path": os.path.expanduser(path) if path else subagent_transcript(data, data.get("agent_id")),
         })
 
 

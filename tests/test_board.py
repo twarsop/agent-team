@@ -87,7 +87,10 @@ class BoardTests(unittest.TestCase):
         self.assertEqual(sum("run_hook.py" in h["hooks"][0]["command"] for h in pre), 1)
         self.assertIn(str(self.support("run_hook.py")), pre[1]["hooks"][0]["command"])
         self.assertIn("SubagentStop", data["hooks"])
-        self.assertEqual(json.loads(self.support("team.json").read_text())["final-reviewer"], "opus")
+        team = json.loads(self.support("team.json").read_text())
+        self.assertEqual(team["workers"]["final-reviewer"], "opus")
+        self.assertEqual(team["governor"], "governor")
+        self.assertIn("statusline.py", data["statusLine"]["command"])
         self.cli("uninstall", "--global")
         self.assertEqual(json.loads(settings.read_text()), mine)
 

@@ -7,6 +7,10 @@ max_fix_rounds = 3      # fix rounds per unit before giving up on it
 max_final_reviews = 2   # final reviews before reporting what's unresolved
 test_command = ""       # e.g. "npm test" or "pytest -q"; empty = workers find it
 
+[board]
+open = "auto"       # where the live board opens: auto, browser, tmux or none (read at run start)
+statusline = true   # install agent-team's status line, which records plan usage for the board
+
 # Tiers map each role to a model and effort level.
 [tiers.high]
 claude_model = "opus"
