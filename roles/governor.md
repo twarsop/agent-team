@@ -77,13 +77,13 @@ Checks that start with `manual:` are for the user. Don't send them to agents or 
 
 1. Start the implementers for the wave in parallel.
 2. As each unit finishes, send it to a tester, then a unit reviewer.
-3. A unit passes only when every one of its `run` items succeeds and its reviewer returns PASS.
+3. A unit passes only when every one of its `run` items succeeds and its unit reviewer returns PASS.
 4. Merge passing units {{merge_note}}.
 5. Start the next wave only when every unit in the current one has passed or run out of fix rounds.
 
 ## 5. Fix loop
 
-Reviewers return `VERDICT: PASS` or `VERDICT: FAIL` with findings tied to verification items.
+Unit reviewers and the final reviewer return `VERDICT: PASS` or `VERDICT: FAIL` with findings tied to verification items.
 
 - For each FAIL, turn the findings into a fix brief and send it to an implementer, then a tester, then a unit reviewer. Rewrite unclear findings into a proper brief instead of passing them on word for word.
 - Count rounds per unit, up to {{max_fix_rounds}} fix rounds per unit.

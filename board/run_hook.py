@@ -59,7 +59,7 @@ def parse_verdict(text):
 
 
 def parse_issues(text):
-    """Count a reviewer's findings by severity, from lines like `- [major] file:line ...`."""
+    """Count a unit reviewer's or the final reviewer's findings by severity, from lines like `- [major] file:line ...`."""
     counts = {}
     for m in ISSUE_RE.finditer(text or ""):
         sev = m.group(1).lower()

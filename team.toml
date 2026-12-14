@@ -38,7 +38,7 @@ main_session = true
 [roles.implementer]
 group = "crew"
 name = "implementer"
-description = "Crew: Implements one well-scoped unit of work from a governor brief and reports files changed."
+description = "Crew: the implementer. Implements one well-scoped unit of work from a governor brief and reports files changed."
 prompt = "roles/implementer.md"
 claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 isolation = "worktree"
@@ -46,20 +46,20 @@ isolation = "worktree"
 [roles.tester]
 group = "crew"
 name = "tester"
-description = "Crew: Writes and runs tests for one unit of work and reports results."
+description = "Crew: the tester. Writes and runs tests for one unit of work and reports results."
 prompt = "roles/tester.md"
 claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 
 [roles.unit_reviewer]
 group = "crew"
 name = "unit-reviewer"
-description = "Crew: Read-only reviewer for one unit's diff. Returns VERDICT PASS or FAIL with ranked findings."
+description = "Crew: the unit reviewer. Read-only review of one unit's diff. Returns VERDICT PASS or FAIL with ranked findings."
 prompt = "roles/unit-reviewer.md"
 claude_tools = ["Read", "Grep", "Glob", "Bash"]
 
 [roles.final_reviewer]
 group = "council"
 name = "final-reviewer"
-description = "Council: Read-only reviewer of the full combined diff with fresh context. Returns VERDICT PASS or FAIL."
+description = "Council: the final reviewer. Read-only review of the full combined diff with fresh context. Returns VERDICT PASS or FAIL."
 prompt = "roles/final-reviewer.md"
 claude_tools = ["Read", "Grep", "Glob", "Bash"]

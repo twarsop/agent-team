@@ -1,11 +1,11 @@
 ---
 name: plan-verify
-description: Step 4 of the agent-team planner. Agrees with the user how the work should be verified, both in general and for any unit where it's unclear, then writes the Verification approach, each unit's run/test/check items and the Final verification, so testers and reviewers verify against the plan rather than their own judgement. Used by agent-team-plan.
+description: Step 4 of the agent-team planner. Agrees with the user how the work should be verified, both in general and for any unit where it's unclear, then writes the Verification approach, each unit's run/test/check items and the Final verification, so testers, unit reviewers and the final reviewer verify against the plan rather than their own judgement. Used by agent-team-plan.
 ---
 
 # Plan step 4: verification
 
-Verification defines "done" for the whole team: testers implement the `test` items, reviewers confirm the `check` items, and everyone runs the `run` items. Get the user's input on it before writing anything, because they know things the repo doesn't show: what they trust, what's slow or flaky, and what environments really exist.
+Verification defines "done" for the whole team: testers implement the `test` items, the unit reviewers and the final reviewer confirm the `check` items, and everyone runs the `run` items. Get the user's input on it before writing anything, because they know things the repo doesn't show: what they trust, what's slow or flaky, and what environments really exist.
 
 This step has three parts: agree the general approach, resolve unclear units, then write the items.
 
@@ -30,7 +30,7 @@ Example of the batch:
 > 4. Strictness: lint, typecheck and the full suite must pass. The 2 tests already failing in `legacy/` are excluded.
 > 5. New dependencies: none needed.
 
-Record the agreed answers in the plan's **Verification approach** section, one line per topic (see the plan format). Testers and reviewers get this section in their briefs.
+Record the agreed answers in the plan's **Verification approach** section, one line per topic (see the plan format). Testers, unit reviewers and the final reviewer get this section in their briefs.
 
 ## 2. Resolve unclear units
 

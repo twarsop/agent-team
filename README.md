@@ -56,19 +56,19 @@ flowchart LR
     class plan,gov out
 ```
 
-**Verification is the core of the plan.** `plan-verify` starts by proposing how the work should be verified and asks you to confirm or change it: test levels, tools, environment and mocking, hard-to-test parts, manual checks, strictness and coverage. It then asks about any individual unit where the right approach is unclear, for example code with no existing tests, a third-party service or a UI. Your answers are recorded in the plan's **Verification approach** section, which every tester and reviewer receives.
+**Verification is the core of the plan.** `plan-verify` starts by proposing how the work should be verified and asks you to confirm or change it: test levels, tools, environment and mocking, hard-to-test parts, manual checks, strictness and coverage. It then asks about any individual unit where the right approach is unclear, for example code with no existing tests, a third-party service or a UI. Your answers are recorded in the plan's **Verification approach** section, which every tester, unit reviewer and the final reviewer receives.
 
 Each unit then carries typed verification items tagged to acceptance criteria:
 
 | Item | Used by | Example |
 |---|---|---|
-| `run` | tester, reviewers | ``run: `npm test -- reset-tokens` → all tests pass`` |
+| `run` | tester, unit reviewer, final reviewer | ``run: `npm test -- reset-tokens` → all tests pass`` |
 | `test` | tester | `test: [AC-3] a token used twice returns null the second time` |
-| `check` | reviewers | `check: [AC-3] only the token hash is stored` |
+| `check` | unit reviewer, final reviewer | `check: [AC-3] only the token hash is stored` |
 | `check: manual:` | you | `check: manual: [AC-1] the email renders in Gmail`. The governor lists these for you rather than counting them. |
 | `e2e` | final reviewer | `e2e: [AC-1, AC-4] request reset, follow link, set password, log in` |
 
-A unit passes only when all of its `run` items succeed and its reviewer passes it. The validator makes sure every acceptance criterion is covered by a unit and checked by at least one item.
+A unit passes only when all of its `run` items succeed and its unit reviewer passes it. The validator makes sure every acceptance criterion is covered by a unit and checked by at least one item.
 
 **Create a plan**
 
@@ -147,7 +147,7 @@ When the run ends, the governor's report appears in three places:
 
 ![A finished run on the live board: the overview stats stay at the top (31 minutes, 3 of 3 units, 13 issues found and none open, tokens and plan usage), with the final report below: acceptance criteria all met with evidence, what was done, manual checks and run statistics](docs/images/final-report.png)
 
-Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. Reviewers are read-only and workers can't start other agents; both are enforced through each agent's tool list.
+Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. The unit reviewers and the final reviewer are read-only, and no crew member can start other agents; both are enforced through each agent's tool list.
 
 ## Watch a run live
 
@@ -207,7 +207,7 @@ For each unit it shows which stage is running (build, test, review), the model e
 How it works:
 
 - **The governor opens and closes the board.** It starts a run when it begins a plan and finishes it with its report, and it starts every brief with a `Unit: U3` line.
-- **Issues come from the reviews.** The hook counts each review's `[blocker]`, `[major]` and `[minor]` findings, the format reviewers are told to use. Rounds are checked against the run's limits, taken from your settings when the run starts.
+- **Issues come from the reviews.** The hook counts each review's `[blocker]`, `[major]` and `[minor]` findings, the format the unit reviewers and the final reviewer are told to use. Rounds are checked against the run's limits, taken from your settings when the run starts.
 - **Tokens come from transcripts.** Claude Code keeps a transcript for every agent, recording each request's token usage and model. The board totals them, including agents that are still running, so the figures update as the work happens.
 - **Plan usage comes from the status line.** Claude Code only passes plan usage (on Pro, Max and Ultra plans) and session cost to a status line command, so the global install sets agent-team's status line. It records those figures and then runs your previous status line unchanged, or shows a short agent-team line if you didn't have one. To turn this off, set `statusline = false` under `[board]` in `~/.agent-team/config.toml` and run `agent-team rebuild`. Without it, or in sessions where the status line doesn't run, the Session and Week tiles show a dash.
 - **Claude Code hooks feed it.** The install adds hooks to your Claude Code settings that fire whenever the governor starts or finishes a worker. They record the unit, role and model to `.agent-team/runs/<run>/events.jsonl` in the repository. That folder is git-ignored. The hooks do nothing outside an active run, ignore non-agent-team agents, and never block a tool call. Your other settings and hooks are left as they are, and `uninstall` removes only these hooks.

@@ -14,5 +14,5 @@ Report back with no more than this:
 STATUS: DONE | BLOCKED
 SUMMARY: 2-4 lines on what changed
 FILES: one path per line
-NOTES: anything the reviewer or governor must know (optional)
+NOTES: anything the unit reviewer or governor must know (optional)
 ```

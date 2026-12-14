@@ -57,7 +57,7 @@ Format: agent-team-plan/1
 - Verify:
   - run: `<command>` → <concrete expected result, e.g. exits 0, 12 passed>
   - test: [AC-1] <behaviour to write a test for, with expected outcome>
-  - check: [AC-2] <something a reviewer confirms by reading the code>
+  - check: [AC-2] <something a unit reviewer confirms by reading the code>
 
 ### U2: <short name>
 - Wave: 2
@@ -76,7 +76,7 @@ Format: agent-team-plan/1
 
 ## Verification approach
 
-The planner agrees this section with the user before writing any verification items. It's the general policy for verifying the work, and testers and reviewers receive it in every brief. Use the topics in the template, one line each, and leave out any that don't apply.
+The planner agrees this section with the user before writing any verification items. It's the general policy for verifying the work, and testers, unit reviewers and the final reviewer receive it in every brief. Use the topics in the template, one line each, and leave out any that don't apply.
 
 ## Execution diagram
 
@@ -86,7 +86,7 @@ A Mermaid flowchart of the units and waves, generated from the Units section by 
 
 | Type | Who uses it | What it is |
 |---|---|---|
-| `run` | tester, reviewers | A command and its concrete expected result. Pass or fail, no judgement. |
+| `run` | tester, unit reviewer, final reviewer | A command and its concrete expected result. Pass or fail, no judgement. |
 | `test` | tester | A behaviour to turn into an automated test. |
 | `check` | unit reviewer, final reviewer | Something confirmed by reading the code. Start it with `manual:` for a check the user does by hand; agents report these rather than doing them. |
 | `e2e` | final reviewer | An end-to-end scenario across units (final verification only). |
