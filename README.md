@@ -15,8 +15,10 @@ The agents work in two groups:
 
 | Group | Agents | What it does |
 |---|---|---|
-| **Council** | governor, final reviewer | Looks at the whole change. The governor runs the plan; the final reviewer independently judges the combined result. They're kept separate on purpose: the final reviewer gets a fresh context and never sees the governor's reasoning. Both run on the high tier (Opus by default). |
-| **Crew** | implementer, tester, unit reviewer | Does the work, one unit at a time. Each unit gets its own crew, which builds, tests and reviews it until it passes. A wave runs one crew per unit, in parallel. All three run on the standard tier (Sonnet by default). |
+| **Council** | governor, final reviewer | Looks at the whole change. The governor runs the plan; the final reviewer independently judges the combined result. They're kept separate on purpose: the final reviewer gets a fresh context and never sees the governor's reasoning. Both run on the Council's model (Opus by default). |
+| **Crew** | implementer, tester, unit reviewer | Does the work, one unit at a time. Each unit gets its own crew, which builds, tests and reviews it until it passes. A wave runs one crew per unit, in parallel. All three run on the crew's model (Sonnet by default). |
+
+Models are set per group, so everyone in a group always runs on the same model and effort level. See [Choosing models](#choosing-models).
 
 ## Install once
 
@@ -84,17 +86,17 @@ You talk only to the governor and give it a plan. It validates the plan, decides
 ```mermaid
 flowchart TD
     you(["<b>You</b>"])
-    gov["<b>Governor</b><br/>high tier<br/>runs waves · sizes the team"]
+    gov["<b>Governor</b><br/>Council<br/>runs waves · sizes the crews"]
 
     subgraph wave["Each wave · one crew per unit, crews run in parallel"]
         direction LR
-        impl["<b>Implementers ×N</b><br/>standard tier<br/>one per unit"]
-        test["<b>Testers ×N</b><br/>standard tier"]
-        urev["<b>Unit reviewers ×N</b><br/>standard tier · read-only"]
+        impl["<b>Implementers ×N</b><br/>crew<br/>one per unit"]
+        test["<b>Testers ×N</b><br/>crew"]
+        urev["<b>Unit reviewers ×N</b><br/>crew · read-only"]
         impl --> test --> urev
     end
 
-    final["<b>Final reviewer</b><br/>high tier · read-only<br/>fresh context · full diff"]
+    final["<b>Final reviewer</b><br/>Council · read-only<br/>fresh context · full diff"]
     report[["<b>Report to you</b><br/>criteria met or not · not done and why<br/>decisions needed"]]
 
     you <-->|"plan (required)"| gov
@@ -113,7 +115,7 @@ flowchart TD
     style wave fill:transparent,stroke:#888780,stroke-dasharray:6 4
 ```
 
-<sub>Purple is the Council (high tier, Opus by default), green is a crew (standard tier, Sonnet by default), and dashed arrows are the fix loops.</sub>
+<sub>Purple is the Council (Opus by default), green is a crew (Sonnet by default), and dashed arrows are the fix loops.</sub>
 
 **Run it**
 
@@ -217,7 +219,7 @@ How it works:
 | Path | What it is |
 |---|---|
 | `roles/*.md` | Prompts for each role. Edit behaviour here. |
-| `team.toml` | Roles, tiers, model mapping and loop limits. |
+| `team.toml` | Roles, their groups, each group's model, and loop limits. |
 | `skills/` | The planner skills (`agent-team-plan` plus five step skills) and `agent-team-run`. |
 | `planner/` | Plan format spec, validator and an example plan. |
 | `board/` | The live run board: terminal and web views (`run_board.py`, `board.html`) and the hook that feeds them (`run_hook.py`). |
@@ -236,12 +238,30 @@ max_final_reviews = 2
 test_command = "pnpm test"
 ```
 
-For defaults that apply everywhere, such as which model each tier uses, edit `~/.agent-team/config.toml` and run `agent-team rebuild`:
+For defaults that apply everywhere, edit `~/.agent-team/config.toml` and run `agent-team rebuild`.
+
+### Choosing models
+
+Models are set per group, not per agent: everyone in the Council runs on one model, and everyone in a crew on another. The defaults:
 
 ```toml
-[tiers.standard]
-claude_model = "opus"   # run every worker on Opus
+[groups.council]     # governor and final reviewer
+model = "opus"
+effort = "high"
+
+[groups.crew]        # implementer, tester and unit reviewer
+model = "sonnet"
+effort = "medium"
 ```
+
+To change one, put just that part in `~/.agent-team/config.toml` and run `agent-team rebuild`. For example, to run crews on Opus too:
+
+```toml
+[groups.crew]
+model = "opus"
+```
+
+`model` can be `opus`, `sonnet`, `haiku`, `fable`, a full model ID, or `inherit` (use the session's model). `effort` is `low`, `medium` or `high`. Older configs with `[tiers.high]` and `[tiers.standard]` still work: they're read as the Council and the crew.
 
 Don't edit generated files directly. The installer detects edits and refuses to overwrite them (`--force` overrides this). Change the source in this repo instead.
 

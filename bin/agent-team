@@ -72,11 +72,13 @@ LOCAL_CONFIG_TEMPLATE = """# agent-team overrides. Re-run the install after edit
 # open = "auto"        # auto, browser, tmux or none
 # statusline = true    # global install only: record plan usage via the status line
 
-# Change models per tier:
-# [tiers.high]
-# claude_model = "opus"
-# [tiers.standard]
-# claude_model = "sonnet"
+# Models: everyone in a group runs on the same model and effort.
+# [groups.council]     # governor and final reviewer
+# model = "opus"
+# effort = "high"
+# [groups.crew]        # implementer, tester and unit reviewer
+# model = "sonnet"
+# effort = "medium"
 """
 
 
@@ -99,9 +101,20 @@ def load_config(target: Path):
     if local.exists():
         with open(local, "rb") as f:
             cfg = deep_merge(cfg, tomllib.load(f))
+    legacy = cfg.pop("tiers", None)
+    if legacy:  # configs from before groups: [tiers.high] was the council, [tiers.standard] the crew
+        for tier, group in (("high", "council"), ("standard", "crew")):
+            old = legacy.get(tier) or {}
+            new = cfg["groups"].setdefault(group, {})
+            if old.get("claude_model"):
+                new["model"] = old["claude_model"]
+            if old.get("effort"):
+                new["effort"] = old["effort"]
+        print(f"note: {local} uses [tiers.high]/[tiers.standard]; these now apply as "
+              "[groups.council]/[groups.crew]. Rename them when convenient.", file=sys.stderr)
     for role, rc in cfg["roles"].items():
-        if rc["tier"] not in cfg["tiers"]:
-            sys.exit(f"role {role}: unknown tier {rc['tier']!r}")
+        if rc.get("group") not in cfg["groups"]:
+            sys.exit(f"role {role}: unknown group {rc.get('group')!r} (expected one of {', '.join(cfg['groups'])})")
     return cfg
 
 
@@ -144,8 +157,9 @@ def role_body(role, ctx):
     return render((ROOT / rc["prompt"]).read_text(), ctx)
 
 
-def effort_for(rc, cfg):
-    return rc.get("effort") or cfg["tiers"][rc["tier"]].get("effort", "")
+def group_of(rc, cfg):
+    """The group a role belongs to sets its model and effort."""
+    return cfg["groups"][rc["group"]]
 
 
 def header(kind="md"):
@@ -156,12 +170,12 @@ def header(kind="md"):
 def claude_agent(role, ctx):
     cfg = ctx.cfg
     rc = cfg["roles"][role]
-    tier = cfg["tiers"][rc["tier"]]
+    group = group_of(rc, cfg)
     fm = ["---", f"name: {rc['name']}", f"description: {json.dumps(rc['description'])}"]
-    if tier.get("claude_model"):
-        fm.append(f"model: {tier['claude_model']}")
-    if effort_for(rc, cfg):
-        fm.append(f"effort: {effort_for(rc, cfg)}")
+    if group.get("model"):
+        fm.append(f"model: {group['model']}")
+    if group.get("effort"):
+        fm.append(f"effort: {group['effort']}")
     if rc.get("claude_tools"):
         fm.append("tools: " + ", ".join(rc["claude_tools"]))
     if rc.get("isolation"):
@@ -196,7 +210,7 @@ def planned_files(ctx):
         files[f"{STATE_DIR}/{name}"] = f"{shebang}\n{header('hash')}\n{rest}"
     html = (ROOT / "board" / "board.html").read_text()
     files[f"{STATE_DIR}/board.html"] = html.replace("<html lang=\"en\">", "<html lang=\"en\">\n" + header(), 1)
-    workers = {rc["name"]: ctx.cfg["tiers"][rc["tier"]].get("claude_model", "")
+    workers = {rc["name"]: group_of(rc, ctx.cfg).get("model", "")
                for rc in ctx.cfg["roles"].values() if not rc.get("main_session")}
     governor = next(rc["name"] for rc in ctx.cfg["roles"].values() if rc.get("main_session"))
     limits = {k: ctx.cfg["settings"][k] for k in ("max_fix_rounds", "max_final_reviews")}

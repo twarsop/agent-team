@@ -100,6 +100,21 @@ class ResumeTests(unittest.TestCase):
         self.assertEqual(self.rb("resume", str(self.plan), ok=False).returncode, 1)  # nothing to resume
         self.rb("start", str(self.plan))  # and a new run starts normally
 
+    def test_runs_started_in_the_same_second_get_distinct_ids(self):
+        self.rb("start", str(self.plan))
+        first = (self.repo / ".agent-team/runs/current").read_text().strip()
+        self.rb("finish")
+        (self.repo / ".agent-team/runs" / (first + "-x")).mkdir()  # unrelated folder: ignored
+        # Force a clash by pre-creating the next second's folders too.
+        import datetime
+        for s in range(0, 3):
+            ts = (datetime.datetime.now() + datetime.timedelta(seconds=s)).strftime("%Y-%m-%d-%H%M%S")
+            (self.repo / ".agent-team/runs" / ts).mkdir(exist_ok=True)
+        self.rb("start", str(self.plan))
+        second = (self.repo / ".agent-team/runs/current").read_text().strip()
+        self.assertNotEqual(first, second)
+        self.assertRegex(second, r"-\d{6}-\d+$")
+
     def test_stopped_run_keeps_journal_and_can_resume(self):
         run = self.interrupted_run()
         out = self.rb("finish", "--status", "stopped").stdout

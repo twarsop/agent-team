@@ -53,6 +53,30 @@ class InstallTests(unittest.TestCase):
         self.assertIn("up to 5 fix rounds", gov)
         self.assertIn("`pytest -q`", (self.repo / ".claude/agents/tester.md").read_text())
 
+    def test_models_follow_groups(self):
+        cfg = self.repo / ".agent-team/config.toml"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text('[groups.crew]\nmodel = "haiku"\neffort = "low"\n')
+        run("install", str(self.repo))
+        agents = self.repo / ".claude/agents"
+        for name in ("governor", "final-reviewer"):
+            fm = (agents / f"{name}.md").read_text().split("---")[1]
+            self.assertIn("model: opus", fm)
+            self.assertIn("effort: high", fm)
+        for name in ("implementer", "tester", "unit-reviewer"):
+            fm = (agents / f"{name}.md").read_text().split("---")[1]
+            self.assertIn("model: haiku", fm)
+            self.assertIn("effort: low", fm)
+
+    def test_old_tiers_config_still_works(self):
+        cfg = self.repo / ".agent-team/config.toml"
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text('[tiers.high]\nclaude_model = "sonnet"\n')
+        r = run("install", str(self.repo))
+        self.assertIn("[groups.council]/[groups.crew]", r.stderr)
+        fm = (self.repo / ".claude/agents/final-reviewer.md").read_text().split("---")[1]
+        self.assertIn("model: sonnet", fm)
+
     def test_refuses_to_clobber_edits(self):
         run("install", str(self.repo))
         f = self.repo / ".claude/agents/tester.md"

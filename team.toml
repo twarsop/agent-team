@@ -11,20 +11,21 @@ test_command = ""       # e.g. "npm test" or "pytest -q"; empty = workers find i
 open = "auto"       # where the live board opens: auto, browser, tmux or none (read at run start)
 statusline = true   # install agent-team's status line, which records plan usage for the board
 
-# Tiers map each role to a model and effort level.
-[tiers.high]
-claude_model = "opus"
-effort = "high"
-
-[tiers.standard]
-claude_model = "sonnet"
-effort = "medium"
-
-# Roles, in two groups:
+# The team is in two groups, and each group's members all run on the same model:
 #   council: the governor (the session you talk to) and the final reviewer. They look at
 #            the whole change: one runs it, the other independently judges the result.
 #   crew:    implementer, tester and unit reviewer. Each unit gets its own crew, which
 #            builds, tests and reviews that unit until it passes.
+# model: opus, sonnet, haiku, fable, a full model ID, or inherit. effort: low, medium, high.
+[groups.council]
+model = "opus"
+effort = "high"
+
+[groups.crew]
+model = "sonnet"
+effort = "medium"
+
+# Roles. Each belongs to one group, which sets its model and effort.
 # claude_tools omits Agent for every worker, so only the governor can delegate.
 
 [roles.governor]
@@ -32,7 +33,6 @@ group = "council"
 name = "governor"
 description = "Council: the lead agent. Runs a validated plan in waves, sizes each wave's crews, delegates, runs the review/fix loop and reports back."
 prompt = "roles/governor.md"
-tier = "high"
 main_session = true
 
 [roles.implementer]
@@ -40,7 +40,6 @@ group = "crew"
 name = "implementer"
 description = "Crew: Implements one well-scoped unit of work from a governor brief and reports files changed."
 prompt = "roles/implementer.md"
-tier = "standard"
 claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 isolation = "worktree"
 
@@ -49,7 +48,6 @@ group = "crew"
 name = "tester"
 description = "Crew: Writes and runs tests for one unit of work and reports results."
 prompt = "roles/tester.md"
-tier = "standard"
 claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 
 [roles.unit_reviewer]
@@ -57,7 +55,6 @@ group = "crew"
 name = "unit-reviewer"
 description = "Crew: Read-only reviewer for one unit's diff. Returns VERDICT PASS or FAIL with ranked findings."
 prompt = "roles/unit-reviewer.md"
-tier = "standard"
 claude_tools = ["Read", "Grep", "Glob", "Bash"]
 
 [roles.final_reviewer]
@@ -65,5 +62,4 @@ group = "council"
 name = "final-reviewer"
 description = "Council: Read-only reviewer of the full combined diff with fresh context. Returns VERDICT PASS or FAIL."
 prompt = "roles/final-reviewer.md"
-tier = "high"
 claude_tools = ["Read", "Grep", "Glob", "Bash"]

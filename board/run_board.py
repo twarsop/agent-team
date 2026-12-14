@@ -119,9 +119,16 @@ def cmd_start(plan_path, fresh=False):
         (interrupted / "finished").write_text("abandoned\n")
 
     title = re.search(r"^# Plan:\s*(.+)$", text, re.M)
-    run_id = time.strftime("%Y-%m-%d-%H%M%S")
-    run = rd / run_id
-    run.mkdir()
+    base_id = time.strftime("%Y-%m-%d-%H%M%S")
+    run_id, n = base_id, 1
+    while True:  # two runs can start in the same second
+        run = rd / run_id
+        try:
+            run.mkdir()
+            break
+        except FileExistsError:
+            n += 1
+            run_id = f"{base_id}-{n}"
     append(run, {
         "e": "run_start",
         "limits": run_limits(root),
