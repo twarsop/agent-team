@@ -1141,7 +1141,8 @@ def render(snap, p):
     badges = {"done": p("✔ done", "green"), "waiting": p("· waiting", "grey"),
               "needs fixes": p("✖ needs fixes", "red"), "in progress": p("● in progress", "yellow")}
     for w in snap["waves"]:
-        lines.append(f" {p('WAVE ' + str(w['wave']), 'bold')} {badges[w['status']]}")
+        crews = f"{len(w['units'])} crew{'s' if len(w['units']) != 1 else ''}"
+        lines.append(f" {p('WAVE ' + str(w['wave']), 'bold')} {p('· ' + crews, 'dim')} {badges[w['status']]}")
         for u in w["units"]:
             name = u["name"] if len(u["name"]) <= 26 else u["name"][:25] + "…"
             head = f"   {pad(p(u['id'], 'bold'), 4)} {pad(name, 27)}"
@@ -1159,9 +1160,9 @@ def render(snap, p):
     if final:
         count = f" attempt {final['attempts']}/{final['max_attempts']}" if final["attempts"] > 1 else ""
         it = issue_text(final["issues"], p)
-        lines.append(f" {p('FINAL REVIEW', 'bold')}{count}  " + stage_cell(final, now, p) + (("  " + it) if it else ""))
+        lines.append(f" {p('FINAL REVIEW', 'bold') + p(' (Council)', 'dim')}{count}  " + stage_cell(final, now, p) + (("  " + it) if it else ""))
     else:
-        lines.append(f" {p('FINAL REVIEW', 'bold')} {p('· waiting', 'grey')}")
+        lines.append(f" {p('FINAL REVIEW', 'bold') + p(' (Council)', 'dim')} {p('· waiting', 'grey')}")
     if snap["stray"]:
         lines.append(p(f" {snap['stray']} agent(s) without a Unit: line in their brief", "grey"))
 

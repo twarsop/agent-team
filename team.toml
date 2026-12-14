@@ -20,41 +20,50 @@ effort = "high"
 claude_model = "sonnet"
 effort = "medium"
 
-# Roles. The governor is the session you talk to; the others are workers.
+# Roles, in two groups:
+#   council: the governor (the session you talk to) and the final reviewer. They look at
+#            the whole change: one runs it, the other independently judges the result.
+#   crew:    implementer, tester and unit reviewer. Each unit gets its own crew, which
+#            builds, tests and reviews that unit until it passes.
 # claude_tools omits Agent for every worker, so only the governor can delegate.
 
 [roles.governor]
+group = "council"
 name = "governor"
-description = "Lead agent: plans work into waves, sizes the team, delegates, runs the review/fix loop and reports back."
+description = "Council: the lead agent. Runs a validated plan in waves, sizes each wave's crews, delegates, runs the review/fix loop and reports back."
 prompt = "roles/governor.md"
 tier = "high"
 main_session = true
 
 [roles.implementer]
+group = "crew"
 name = "implementer"
-description = "Implements one well-scoped unit of work from a governor brief and reports files changed."
+description = "Crew: Implements one well-scoped unit of work from a governor brief and reports files changed."
 prompt = "roles/implementer.md"
 tier = "standard"
 claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 isolation = "worktree"
 
 [roles.tester]
+group = "crew"
 name = "tester"
-description = "Writes and runs tests for one unit of work and reports results."
+description = "Crew: Writes and runs tests for one unit of work and reports results."
 prompt = "roles/tester.md"
 tier = "standard"
 claude_tools = ["Read", "Edit", "Write", "Bash", "Grep", "Glob"]
 
 [roles.unit_reviewer]
+group = "crew"
 name = "unit-reviewer"
-description = "Read-only reviewer for one unit's diff. Returns VERDICT PASS or FAIL with ranked findings."
+description = "Crew: Read-only reviewer for one unit's diff. Returns VERDICT PASS or FAIL with ranked findings."
 prompt = "roles/unit-reviewer.md"
 tier = "standard"
 claude_tools = ["Read", "Grep", "Glob", "Bash"]
 
 [roles.final_reviewer]
+group = "council"
 name = "final-reviewer"
-description = "Read-only reviewer of the full combined diff with fresh context. Returns VERDICT PASS or FAIL."
+description = "Council: Read-only reviewer of the full combined diff with fresh context. Returns VERDICT PASS or FAIL."
 prompt = "roles/final-reviewer.md"
 tier = "high"
 claude_tools = ["Read", "Grep", "Glob", "Bash"]

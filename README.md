@@ -1,13 +1,22 @@
 # agent-team
 
-A reusable "planner, governor and workers" agent team for development work. It's built for **Claude Code** and installed once from a central copy, so every repository you work in uses the same version.
+A reusable agent team for development work: a planner, a **Council** that runs and judges the work, and **Crews** that do it. It's built for **Claude Code** and installed once from a central copy, so every repository you work in uses the same version.
 
 Work happens in two stages:
 
 1. **Plan:** a sequence of planner skills turns a request into a validated plan, with acceptance criteria, units of work and the verification steps that define "done".
-2. **Execute:** you give the plan to the governor. It runs the units in waves, delegates to implementers, testers and reviewers, loops on failures up to set limits, and reports back what was done, what wasn't, and why.
+2. **Execute:** you give the plan to the governor. It runs the units in waves, with a crew for each unit, loops on failures up to set limits, and reports back what was done, what wasn't, and why.
 
 Every run starts with a plan. The governor requires one and doesn't plan the work itself, so what gets built, and how it's verified, is fixed before any agent writes code.
+
+## The team
+
+The agents work in two groups:
+
+| Group | Agents | What it does |
+|---|---|---|
+| **Council** | governor, final reviewer | Looks at the whole change. The governor runs the plan; the final reviewer independently judges the combined result. They're kept separate on purpose: the final reviewer gets a fresh context and never sees the governor's reasoning. Both run on the high tier (Opus by default). |
+| **Crew** | implementer, tester, unit reviewer | Does the work, one unit at a time. Each unit gets its own crew, which builds, tests and reviews it until it passes. A wave runs one crew per unit, in parallel. All three run on the standard tier (Sonnet by default). |
 
 ## Install once
 
@@ -77,7 +86,7 @@ flowchart TD
     you(["<b>You</b>"])
     gov["<b>Governor</b><br/>high tier<br/>runs waves · sizes the team"]
 
-    subgraph wave["Each wave · units run in parallel"]
+    subgraph wave["Each wave · one crew per unit, crews run in parallel"]
         direction LR
         impl["<b>Implementers ×N</b><br/>standard tier<br/>one per unit"]
         test["<b>Testers ×N</b><br/>standard tier"]
@@ -104,7 +113,7 @@ flowchart TD
     style wave fill:transparent,stroke:#888780,stroke-dasharray:6 4
 ```
 
-<sub>Purple is the high tier (Opus by default), green is the standard tier (Sonnet by default), and dashed arrows are the fix loops.</sub>
+<sub>Purple is the Council (high tier, Opus by default), green is a crew (standard tier, Sonnet by default), and dashed arrows are the fix loops.</sub>
 
 **Run it**
 
