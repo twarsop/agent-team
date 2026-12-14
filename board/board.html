@@ -230,7 +230,7 @@ function stage(st) {
   row.append($("span", null, st.label));
   const s = $("span", "state");
   if (st.state === "running") { s.append($("span", "dot")); s.append("running"); }
-  else if (st.label === "review" && (st.verdict === "PASS" || st.verdict === "FAIL")) s.textContent = st.verdict;
+  else if ((st.label === "review" || st.label === "final") && (st.verdict === "PASS" || st.verdict === "FAIL")) s.textContent = st.verdict;
   else s.textContent = STATE[st.state] + (st.verdict === "BLOCKED" ? " blocked" : "");
   row.append(s);
   row.append(st.model ? $("span", "model-tag m-" + st.model, st.model) : $("span"));

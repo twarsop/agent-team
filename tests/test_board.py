@@ -163,7 +163,7 @@ class BoardTests(unittest.TestCase):
         self.assertIn("2 blocker/major found, none open · 1 minor note", out)
         self.assertIn("issues 0 open · 4 found · 1 fix round", out)
         self.assertIn("FINAL REVIEW", out)
-        self.assertIn("review PASS opus", out)
+        self.assertIn("final PASS opus", out)
 
         r = subprocess.run([sys.executable, str(self.support("run_board.py")), "finish", "--status", "stopped"],
                            cwd=self.repo, env=self.env, capture_output=True, text=True)

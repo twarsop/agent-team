@@ -471,7 +471,7 @@ def _stage_text(st):
         return "—"
     if st["state"] == "running":
         mark = "running"
-    elif st.get("verdict") in ("PASS", "FAIL") and st["label"] == "review":
+    elif st.get("verdict") in ("PASS", "FAIL") and st["label"] in ("review", "final"):
         mark = st["verdict"]
     elif st["state"] == "fail":
         mark = "✖ " + (st.get("verdict") or "failed").lower()
@@ -1047,7 +1047,7 @@ def snapshot(root, now=None):
         "started_at": start.get("ts"), "ended_at": (fin or {}).get("ts"),
         "resumes": state.get("resumes", 0),
         "waves": waves,
-        "final": dict(stage_view(finals[-1], now), label="review", attempts=len(finals),
+        "final": dict(stage_view(finals[-1], now), label="final", attempts=len(finals),
                       max_attempts=limits["max_final_reviews"],
                       issues=review_issues([j for j in finals if j["status"] == "done"])) if finals else None,
         "stray": sum(1 for j in jobs if base_unit(j["unit"]) not in known and j not in finals),
@@ -1086,7 +1086,7 @@ def stage_cell(st, now, p):
     m = p(f"{model:<6}", MODEL_COLOUR.get(model, "bold"))
     sym = {"running": p(SPINNER[int(now * 4) % 4], "yellow", "bold"),
            "fail": p("✖", "red", "bold"), "pass": p("✔", "green"), "done": p("✔", "green")}[st["state"]]
-    if label == "review" and st["verdict"] in ("PASS", "FAIL") and st["state"] != "running":
+    if label in ("review", "final") and st["verdict"] in ("PASS", "FAIL") and st["state"] != "running":
         sym = p(st["verdict"], "green" if st["verdict"] == "PASS" else "red", "bold")
     return pad(f"{label} {sym} {m} {p(fmt_dur(st['secs']), 'dim')}", 24)
 
