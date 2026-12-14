@@ -101,17 +101,6 @@ def load_config(target: Path):
     if local.exists():
         with open(local, "rb") as f:
             cfg = deep_merge(cfg, tomllib.load(f))
-    legacy = cfg.pop("tiers", None)
-    if legacy:  # configs from before groups: [tiers.high] was the council, [tiers.standard] the crew
-        for tier, group in (("high", "council"), ("standard", "crew")):
-            old = legacy.get(tier) or {}
-            new = cfg["groups"].setdefault(group, {})
-            if old.get("claude_model"):
-                new["model"] = old["claude_model"]
-            if old.get("effort"):
-                new["effort"] = old["effort"]
-        print(f"note: {local} uses [tiers.high]/[tiers.standard]; these now apply as "
-              "[groups.council]/[groups.crew]. Rename them when convenient.", file=sys.stderr)
     for role, rc in cfg["roles"].items():
         if rc.get("group") not in cfg["groups"]:
             sys.exit(f"role {role}: unknown group {rc.get('group')!r} (expected one of {', '.join(cfg['groups'])})")

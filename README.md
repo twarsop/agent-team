@@ -261,7 +261,7 @@ To change one, put just that part in `~/.agent-team/config.toml` and run `agent-
 model = "opus"
 ```
 
-`model` can be `opus`, `sonnet`, `haiku`, `fable`, a full model ID, or `inherit` (use the session's model). `effort` is `low`, `medium` or `high`. Older configs with `[tiers.high]` and `[tiers.standard]` still work: they're read as the Council and the crew.
+`model` can be `opus`, `sonnet`, `haiku`, `fable`, a full model ID, or `inherit` (use the session's model). `effort` is `low`, `medium` or `high`.
 
 Don't edit generated files directly. The installer detects edits and refuses to overwrite them (`--force` overrides this). Change the source in this repo instead.
 
