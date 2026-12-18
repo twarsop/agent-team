@@ -953,6 +953,60 @@ def load_report(root, fin):
         return {"path": rel, "markdown": None}
 
 
+def governor_view(state, views, finals, gov_tokens, now, run):
+    """What the governor is doing, from what its agents are doing and its checkpoints."""
+    jobs = state["jobs"]
+    fin = state["finish"]
+    running = [j for j in jobs if j["status"] == "running"]
+    crew_running = [j for j in running if j["role"] != "final-reviewer"]
+    waves = sorted({u["wave"] for u in state["units"] if u.get("wave") is not None})
+    pending_waves = [w for w in waves if any(views[u["id"]]["status"] != "passed"
+                                              for u in state["units"] if u["wave"] == w)]
+    if fin:
+        activity = {"done": "finished: report written", "stopped": "stopped: decision needed",
+                    "failed": "finished: criteria unmet", "abandoned": "set aside"}.get(fin.get("status"), "finished")
+        status = "done" if fin.get("status") == "done" else "stopped"
+    elif any(j["role"] == "final-reviewer" for j in running):
+        activity, status = "waiting on the final review", "running"
+    elif crew_running:
+        waves_now = sorted({w for w in (next((u["wave"] for u in state["units"] if u["id"] == base_unit(j["unit"])), None)
+                                         for j in crew_running) if w is not None})
+        where = f" in wave {', '.join(map(str, waves_now))}" if waves_now else ""
+        n = len(crew_running)
+        activity, status = f"directing {n} crew agent{'s' if n != 1 else ''}{where}", "running"
+    elif not jobs:
+        activity, status = "reading the plan and briefing the first crews", "running"
+    elif not pending_waves and not finals:
+        activity, status = "preparing the final review", "running"
+    elif finals and finals[-1]["status"] == "done" and finals[-1]["verdict"] == "PASS":
+        activity, status = "writing the report", "running"
+    else:
+        activity, status = "deciding the next step", "running"
+
+    model = None
+    if gov_tokens:
+        model = max(gov_tokens, key=lambda m: token_total(gov_tokens[m]))
+    else:
+        try:
+            model = short_model(json.loads((HERE / "team.json").read_text()).get("governor_model")) or None
+        except (OSError, ValueError):
+            model = None
+    cps = load_checkpoints(run)
+    last = cps[-1] if cps else None
+    totals = zero_tokens()
+    for counts in (gov_tokens or {}).values():
+        add_tokens(totals, counts)
+    return {
+        "status": status, "activity": activity, "model": model,
+        "secs": int(((fin or {}).get("ts") or now) - (state["start"] or {}).get("ts", now)),
+        "tokens": token_total(totals),
+        "briefs": len(jobs),
+        "fix_rounds": sum(v["round"] for v in views.values()) + max(0, len(finals) - 1),
+        "checkpoints": len(cps),
+        "last_checkpoint": dict(last, ago=int(now - last["ts"])) if last else None,
+    }
+
+
 def snapshot(root, now=None):
     """Everything both boards show, as plain data."""
     now = now or time.time()
@@ -1047,6 +1101,7 @@ def snapshot(root, now=None):
         "started_at": start.get("ts"), "ended_at": (fin or {}).get("ts"),
         "resumes": state.get("resumes", 0),
         "waves": waves,
+        "governor": governor_view(state, views, finals, gov, now, run),
         "final": dict(stage_view(finals[-1], now), label="final", attempts=len(finals),
                       max_attempts=limits["max_final_reviews"],
                       issues=review_issues([j for j in finals if j["status"] == "done"])) if finals else None,
@@ -1145,6 +1200,18 @@ def render(snap, p):
         agents = f"{m['agents']} agent{'s' if m['agents'] != 1 else ''}" if m["agents"] else ""
         lines.insert(3 + i, f"   {name} {pad(fmt_tokens(m['total']) + ' tokens', 15)}{p(f'{share:>3}%', 'dim')}  "
                             f"{p(detail, 'dim')}   {agents}{p('  ' + ', '.join(m['roles']), 'grey')}")
+    g = snap.get("governor")
+    if g:
+        col = {"running": "yellow", "done": "green"}.get(g["status"], "red")
+        mark = SPINNER[int(now * 4) % 4] if g["status"] == "running" else ("✔" if g["status"] == "done" else "■")
+        model = p(f" {g['model']}", MODEL_COLOUR.get(g["model"], "bold")) if g.get("model") else ""
+        lines.append(f" {p('GOVERNOR', 'bold')}{p(' (Council)', 'dim')}  {p(mark + ' ' + g['activity'], col, 'bold')}{model}"
+                     + p(f"  {g['briefs']} briefs · {g['fix_rounds']} fix rounds · {fmt_tokens(g['tokens'])} tokens", "dim"))
+        if g.get("last_checkpoint"):
+            c = g["last_checkpoint"]
+            lines.append(p(f"   last checkpoint: {c['what']} {c['status']} · {fmt_dur(c['ago'])} ago"
+                           + (f" · {c['note']}" if c.get("note") else ""), "grey"))
+        lines.append("")
     badges = {"done": p("✔ done", "green"), "waiting": p("· waiting", "grey"),
               "needs fixes": p("✖ needs fixes", "red"), "in progress": p("● in progress", "yellow")}
     for w in snap["waves"]:

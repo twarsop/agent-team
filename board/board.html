@@ -103,6 +103,20 @@
   @media (prefers-reduced-motion: no-preference) { .dot { animation: pulse 1.2s ease-in-out infinite; } }
   @keyframes pulse { 50% { opacity: .25; } }
   .final { flex: 0 0 250px; }
+  .wave.council { border: 1px dashed var(--opus); }
+  .wave.council.w-done { border: 2px solid var(--pass); }
+  .pill.council { background: var(--opus-bg); color: var(--opus); }
+  .gov-col { flex: 0 0 270px; }
+  .gov .activity { display: flex; align-items: center; gap: 6px; font-weight: 650; margin-bottom: 8px; }
+  .gov .activity.running { color: var(--run); }
+  .gov .activity.done { color: var(--pass); }
+  .gov .activity.stopped { color: var(--fail); }
+  .gov .row { display: flex; align-items: center; gap: 8px; font-size: 12.5px; }
+  .gov .nums { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px 10px; margin-top: 10px; }
+  .gov .nums div { font-size: 11px; color: var(--muted); }
+  .gov .nums b { display: block; font-size: 13px; color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .gov .cp { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+  .gov .cp b { color: var(--text); font-weight: 600; }
   .warn { color: var(--muted); font-size: 12px; margin-top: 10px; }
   .report { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 4px 20px 16px; margin-bottom: 24px; }
   .report.r-done { border: 2px solid var(--pass); }
@@ -304,8 +318,38 @@ function render(d) {
   // Waves
   content.append($("div", "label", "Waves"));
   const board = $("section", "board");
+
+  // The governor: the Council member running the work.
+  const g = d.governor;
+  if (g) {
+    const col = $("div", "wave council gov-col" + (g.status === "done" ? " w-done" : ""));
+    const gh = $("h2"); gh.append($("span", null, "Governor"), $("span", "pill council", "Council"));
+    col.append(gh);
+    const card = $("div", "unit gov" + (g.status === "done" ? " st-passed" : ""));
+    const act = $("div", "activity " + g.status);
+    if (g.status === "running") act.append($("span", "dot"));
+    act.append(g.activity);
+    card.append(act);
+    const row = $("div", "row");
+    if (g.model) row.append($("span", "model-tag m-" + g.model, g.model));
+    row.append($("span", "dur", dur(g.secs)));
+    card.append(row);
+    const nums = $("div", "nums");
+    [["briefs sent", g.briefs], ["fix rounds", g.fix_rounds], ["tokens", tok(g.tokens)], ["checkpoints", g.checkpoints]]
+      .forEach(([k, v]) => { const x = $("div", null, k); x.prepend($("b", null, String(v))); nums.append(x); });
+    card.append(nums);
+    if (g.last_checkpoint) {
+      const c = g.last_checkpoint, cp = $("div", "cp");
+      cp.append("Last checkpoint: ", $("b", null, `${c.what} ${c.status}`), ` · ${dur(c.ago)} ago`);
+      if (c.note) cp.append($("div", null, c.note));
+      card.append(cp);
+    }
+    col.append(card);
+    board.append(col);
+  }
+
   d.waves.forEach((w, i) => {
-    if (i) board.append($("div", "arrow", "→"));
+    board.append($("div", "arrow", "→"));
     const col = $("div", "wave" + (w.status === "done" ? " w-done" : ""));
     const h = $("h2"); h.append($("span", null, `Wave ${w.wave} · ${w.units.length} crew${w.units.length === 1 ? "" : "s"}`));
     const cls = { "done": "s-done", "needs fixes": "s-failed", "in progress": "s-running" }[w.status];
@@ -328,9 +372,12 @@ function render(d) {
   });
   board.append($("div", "arrow", "→"));
   const finalPassed = d.final && d.final.state === "pass";
-  const fin = $("div", "wave final" + (finalPassed ? " w-done" : ""));
-  const fh = $("h2"); fh.append($("span", null, "Council · final review"));
-  if (d.final && d.final.attempts > 1) fh.append($("span", "round", `attempt ${d.final.attempts}/${d.final.max_attempts}`));
+  const fin = $("div", "wave final council" + (finalPassed ? " w-done" : ""));
+  const fh = $("h2"); fh.append($("span", null, "Final review"));
+  const fhr = $("span"); fhr.style.display = "flex"; fhr.style.gap = "6px";
+  if (d.final && d.final.attempts > 1) fhr.append($("span", "round", `attempt ${d.final.attempts}/${d.final.max_attempts}`));
+  fhr.append($("span", "pill council", "Council"));
+  fh.append(fhr);
   fin.append(fh);
   const fc = $("div", "unit" + (finalPassed ? " st-passed" : ""));
   if (d.final) { const g = $("div", "stages"); g.append(stage(d.final)); fc.append(g); const iss = issues(d.final.issues); if (iss) fc.append(iss); }

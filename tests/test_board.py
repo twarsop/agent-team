@@ -117,6 +117,8 @@ class BoardTests(unittest.TestCase):
         out = self.board()
         self.assertIn("Add password reset by email", out)
         self.assertIn("waiting for U1, U2", out)
+        self.assertIn("GOVERNOR (Council)", out)
+        self.assertIn("reading the plan and briefing the first crews", out)
 
         for u in ("U1", "U2"):
             self.agent(f"{u}-b", "implementer", u, "STATUS: DONE")
@@ -133,6 +135,7 @@ class BoardTests(unittest.TestCase):
 
         self.agent("U2-b2", "implementer", "U2-fix1")  # still running
         out = self.board()
+        self.assertIn("directing 1 crew agent in wave 1", out)
         self.assertIn("fix 1/3", out)
         self.assertIn("· fixing", out)
         self.assertIn("1 running", out)
@@ -172,7 +175,9 @@ class BoardTests(unittest.TestCase):
         before = events.read_text()
         self.agent("late", "tester", "U3", "RESULT: PASS")  # after finish: not recorded
         self.assertEqual(events.read_text(), before)
-        self.assertIn("stopped", self.board())
+        out = self.board()
+        self.assertIn("stopped", out)
+        self.assertIn("stopped: decision needed", out)
 
     def test_web_board(self):
         import socket

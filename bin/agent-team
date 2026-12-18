@@ -203,7 +203,10 @@ def planned_files(ctx):
                for rc in ctx.cfg["roles"].values() if not rc.get("main_session")}
     governor = next(rc["name"] for rc in ctx.cfg["roles"].values() if rc.get("main_session"))
     limits = {k: ctx.cfg["settings"][k] for k in ("max_fix_rounds", "max_final_reviews")}
-    files[f"{STATE_DIR}/team.json"] = json.dumps({"workers": workers, "governor": governor, "limits": limits},
+    governor_model = next(group_of(rc, ctx.cfg).get("model", "") for rc in ctx.cfg["roles"].values()
+                          if rc.get("main_session"))
+    files[f"{STATE_DIR}/team.json"] = json.dumps({"workers": workers, "governor": governor,
+                                                  "governor_model": governor_model, "limits": limits},
                                                   indent=2) + "\n"
     for skill in sorted(p for p in (ROOT / "skills").iterdir() if (p / "SKILL.md").exists()):
         raw = (skill / "SKILL.md").read_text()

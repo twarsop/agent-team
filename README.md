@@ -153,7 +153,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
 
-![The live board during a run: overview stats for time, units, agents, issues, tokens and plan usage; token use per model; wave 1 done, and U3 on its first fix round with an open blocker and major](docs/images/live-board.png)
+![The live board during a run: overview stats; token use per model; then the flow from the governor (Council, directing a crew in wave 2) through wave 1 (done) and wave 2 (U3 fixing an open blocker and major) to the final review (Council)](docs/images/board-with-governor.png)
 
 | Where you're running | Where the board appears |
 |---|---|
@@ -189,7 +189,7 @@ In the terminal (in tmux, or via `agent-team watch`) it looks like this:
  now 1 running: sonnet ×1    finished 5: sonnet ×5
 ```
 
-The web board shows the same information as cards: one column per wave, then the final review, with a card per unit. It always uses a dark theme, and stacks into a single column in a narrow pane.
+The web board shows the same information as cards. The flow runs from the **governor**, through one column per wave with a card per unit, to the **final review**. The governor and final review are marked as the Council. The governor's card shows what it's doing right now (for example "directing 3 crew agents in wave 2" or "writing the report"), its model and time, the briefs and fix rounds it has directed, its own tokens, and its latest checkpoint. It always uses a dark theme, and stacks into a single column in a narrow pane.
 
 Across the top, an overview shows:
 
