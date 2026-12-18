@@ -16,6 +16,8 @@ Don't spawn other agents.
 
 ## Output format
 
+Start your reply with the verdict line exactly as shown, in plain text (no bold or other formatting): the board and the report read your verdict from it.
+
 ```
 VERDICT: PASS | FAIL
 FINDINGS (most severe first):

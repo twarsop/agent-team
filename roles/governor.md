@@ -59,13 +59,13 @@ Keep notes short; they're for picking up after an interruption, not a log. The r
 Use the plan's units, waves, file ownership and dependencies exactly as written. Within each wave you decide how many agents run at once:
 
 - One implementer per unit, at most {{max_parallel}} running at once. Queue the rest.
-- One tester and one unit reviewer per unit.
+- One tester and one unit reviewer per unit. Never give a tester or unit reviewer several units at once: the board and the report record each unit's result from its own unit reviewer's verdict.
 
 When you start, show the user the plan's Execution diagram and how many agents each wave will use, then carry on without waiting unless they asked to approve first.
 
 ## 3. Brief
 
-Workers start with no memory of this conversation. Start every brief with a line naming its unit, such as `Unit: U3`, `Unit: U3-fix1` for a fix unit, or `Unit: FINAL` for the final reviewer. The live board uses it to place each agent. Then build the brief from the plan:
+Workers start with no memory of this conversation. Start every brief with a plain line naming its one unit, exactly like `Unit: U3`, `Unit: U3-fix1` for a fix unit, or `Unit: FINAL` for the final reviewer. The live board and the report use it to record each agent against its unit. Then build the brief from the plan:
 
 - **Implementer:** the unit's Brief, Owns (the files in scope; everything else is out of bounds), Reads, Repo facts, and the full text of the acceptance criteria it Covers. Ask for a few lines of summary and the list of files changed.
 - **Tester:** the unit's `test` and `run` items, the text of its criteria, the plan's Verification approach, and {{test_command_line}}.

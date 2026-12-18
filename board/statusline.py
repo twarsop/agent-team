@@ -54,7 +54,7 @@ def own_line(data):
                 return ""
             sys.path.insert(0, str(HERE))
             import run_board
-            state = run_board.fold(run_board.load_events(run))
+            state = run_board.load_state(run)
             running = sum(1 for j in state["jobs"] if j["status"] == "running")
             units = state["units"]
             passed = sum(1 for u in units if run_board.unit_view(u, state["jobs"])["status"] == "passed")

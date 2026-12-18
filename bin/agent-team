@@ -194,7 +194,7 @@ def planned_files(ctx):
     files[f"{STATE_DIR}/validate_plan.py"] = f"{shebang}\n{header('hash')}\n{rest}"
 
     # Live run board: the hook script, the viewer, and the role -> model map the hook uses.
-    for name in ("run_board.py", "run_hook.py", "statusline.py"):
+    for name in ("run_board.py", "run_hook.py", "statusline.py", "parsing.py"):
         shebang, rest = (ROOT / "board" / name).read_text().split("\n", 1)
         files[f"{STATE_DIR}/{name}"] = f"{shebang}\n{header('hash')}\n{rest}"
     html = (ROOT / "board" / "board.html").read_text()

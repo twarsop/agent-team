@@ -19,10 +19,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-UNIT_RE = re.compile(r"^\s*Unit:\s*(U\d+(?:-fix\d+)?|FINAL)\b", re.M | re.I)
-UNIT_FALLBACK_RE = re.compile(r"\b(U\d+(?:-fix\d+)?)\b")
-ISSUE_RE = re.compile(r"^\s*[-*]\s*\[(blocker|major|minor)\]", re.M | re.I)
-VERDICT_RE = re.compile(r"^\s*(VERDICT|RESULT|STATUS)\s*:\s*(PASS|FAIL|DONE|BLOCKED)\b", re.M | re.I)
+sys.path.insert(0, str(HERE))
+from parsing import parse_issues, parse_units, parse_verdict  # noqa: E402
 
 
 def find_run(cwd):
@@ -43,28 +41,6 @@ def append(run_dir, event):
         os.write(fd, line)  # one small write per event, so appends don't interleave
     finally:
         os.close(fd)
-
-
-def parse_unit(prompt, description):
-    m = UNIT_RE.search(prompt or "")
-    if m:
-        return m.group(1).upper() if m.group(1).upper() == "FINAL" else m.group(1)
-    m = UNIT_FALLBACK_RE.search(description or "")
-    return m.group(1) if m else None
-
-
-def parse_verdict(text):
-    m = VERDICT_RE.search(text or "")
-    return m.group(2).upper() if m else None
-
-
-def parse_issues(text):
-    """Count a unit reviewer's or the final reviewer's findings by severity, from lines like `- [major] file:line ...`."""
-    counts = {}
-    for m in ISSUE_RE.finditer(text or ""):
-        sev = m.group(1).lower()
-        counts[sev] = counts.get(sev, 0) + 1
-    return counts or None
 
 
 def save_findings(run_dir, key, text):
@@ -129,11 +105,13 @@ def handle(data):
             return
         if event == "PreToolUse":
             note_governor(run_dir, data, governor)
+            units = parse_units(tool_input.get("prompt"), tool_input.get("description"))
             append(run_dir, {
                 "e": "agent_start",
                 "id": data.get("tool_use_id"),
                 "role": role,
-                "unit": parse_unit(tool_input.get("prompt"), tool_input.get("description")),
+                "unit": (units[0] if units else None),
+                "units": units,
                 "model": tool_input.get("model") or team[role],
                 "desc": (tool_input.get("description") or "")[:80],
             })

@@ -5,6 +5,8 @@
                                       begin a run and open the live board (the governor calls this);
                                       refuses if the plan's last run was interrupted, unless --fresh
   run_board.py resume <plan.md>       reopen the plan's interrupted run and print where it got to
+  run_board.py refresh-report <report.md> [--run RUN]
+                                      recompute a report's Run statistics (default: the latest run)
   run_board.py checkpoint <what> <status> [note...]
                                       record progress in the run's journal (what: a unit such as U2,
                                       wave-1, final or run)
@@ -36,6 +38,8 @@ import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from parsing import parse_issues, parse_units, parse_verdict, transcript_texts  # noqa: E402
 ROLES = [("implementer", "build"), ("tester", "test"), ("unit-reviewer", "review")]
 SPINNER = "◐◓◑◒"
 
@@ -287,7 +291,7 @@ def load_checkpoints(run):
 
 def resume_summary(run, root):
     """Where an interrupted run got to, written for the governor to carry on from."""
-    state = fold(load_events(run))
+    state = load_state(run)
     start = state["start"] or {}
     jobs = state["jobs"]
     cps = load_checkpoints(run)
@@ -310,7 +314,7 @@ def resume_summary(run, root):
     lines.append("## Units")
     for u in state["units"]:
         v = unit_view(u, jobs)
-        mine = [j for j in jobs if base_unit(j["unit"]) == u["id"]]
+        mine = [j for j in jobs if in_unit(j, u["id"])]
         cp = latest.get(u["id"])
         head = f"- {u['id']} {u['name']} (wave {u['wave']}): "
         if cp:
@@ -395,6 +399,22 @@ def run_limits(root):
             if m:
                 limits[key] = int(m.group(1))
     return limits
+
+
+def cmd_refresh_report(report, run_id=None):
+    """Recompute a report's Run statistics, for example after a fix to how the board
+    reads agents' results."""
+    path = Path(report).resolve()
+    if not path.is_file():
+        sys.exit(f"no report at {report}")
+    root = repo_root(path.parent)
+    run = runs_dir(root) / run_id if run_id else current_run(root)
+    if not run or not (run / "events.jsonl").is_file():
+        sys.exit("can't find the run's records; pass --run <run id> (a folder in .agent-team/runs/)")
+    path.write_text(with_run_stats(path.read_text(encoding="utf-8"), snapshot(root, run=run)), encoding="utf-8")
+    snap = snapshot(root, run=run)
+    print(f"Refreshed the run statistics in {path.name} from run {run.name}: "
+          f"{snap['stats']['units_passed']} of {snap['stats']['units_total']} units passed.")
 
 
 def cmd_finish(status, report=None):
@@ -632,7 +652,8 @@ def fold(events):
         elif e == "gov":
             state["gov_path"] = ev.get("path")
         elif e == "agent_start":
-            job = {"id": ev.get("id"), "role": ev.get("role"), "unit": ev.get("unit"),
+            units = ev.get("units") or ([ev["unit"]] if ev.get("unit") else [])
+            job = {"id": ev.get("id"), "role": ev.get("role"), "unit": units[0] if units else None, "units": units,
                    "model": ev.get("model"), "start": ev["ts"], "status": "running",
                    "verdict": None, "resolved": None, "ms": None, "end": None,
                    "agent": None, "path": None, "fallback": None, "issues": None}
@@ -819,8 +840,49 @@ def base_unit(unit):
     return (unit or "").split("-fix")[0]
 
 
+def in_unit(job, uid):
+    """Whether a job worked on a unit. A brief can name several units (`Units: U2, U3`)."""
+    return any(base_unit(u) == uid for u in job.get("units") or [])
+
+
+def is_final(job):
+    return job["role"] == "final-reviewer" or any((u or "").upper() == "FINAL" for u in job.get("units") or [])
+
+
+_REPAIRED = {}
+
+
+def repair_jobs(jobs):
+    """Fill in what the hook couldn't read when the agent ran: a verdict written in an
+    unexpected format, or a brief whose unit line wasn't recognised. Re-reads the
+    agent's transcript, so runs recorded before a parser fix correct themselves."""
+    for j in jobs:
+        need_verdict = j["status"] == "done" and not j.get("verdict")
+        need_units = not j.get("units")
+        if not (need_verdict or need_units) or not j.get("path") or not os.path.isfile(j["path"]):
+            continue
+        key = (j["path"], os.path.getmtime(j["path"]))
+        if key not in _REPAIRED:
+            _REPAIRED[key] = transcript_texts(j["path"])
+        brief, reply = _REPAIRED[key]
+        if need_verdict:
+            j["verdict"] = parse_verdict(reply)
+            if j["role"] in ("unit-reviewer", "final-reviewer") and not j.get("issues"):
+                j["issues"] = parse_issues(reply)
+        if need_units:
+            j["units"] = parse_units(brief)
+            j["unit"] = j["units"][0] if j["units"] else None
+    return jobs
+
+
+def load_state(run):
+    state = fold(load_events(run))
+    repair_jobs(state["jobs"])
+    return state
+
+
 def unit_view(unit, jobs):
-    mine = [j for j in jobs if base_unit(j["unit"]) == unit["id"]]
+    mine = [j for j in jobs if in_unit(j, unit["id"])]
     builds = [j for j in mine if j["role"] == "implementer"]
     round_start = builds[-1]["start"] if builds else 0
     stages = {}
@@ -969,8 +1031,8 @@ def governor_view(state, views, finals, gov_tokens, now, run):
     elif any(j["role"] == "final-reviewer" for j in running):
         activity, status = "waiting on the final review", "running"
     elif crew_running:
-        waves_now = sorted({w for w in (next((u["wave"] for u in state["units"] if u["id"] == base_unit(j["unit"])), None)
-                                         for j in crew_running) if w is not None})
+        waves_now = sorted({u["wave"] for j in crew_running for u in state["units"]
+                            if in_unit(j, u["id"]) and u.get("wave") is not None})
         where = f" in wave {', '.join(map(str, waves_now))}" if waves_now else ""
         n = len(crew_running)
         activity, status = f"directing {n} crew agent{'s' if n != 1 else ''}{where}", "running"
@@ -1007,13 +1069,13 @@ def governor_view(state, views, finals, gov_tokens, now, run):
     }
 
 
-def snapshot(root, now=None):
-    """Everything both boards show, as plain data."""
+def snapshot(root, now=None, run=None):
+    """Everything both boards show, as plain data (for the current run, or the one given)."""
     now = now or time.time()
-    run = current_run(root)
+    run = run or current_run(root)
     if not run:
         return {"run": None, "repo": str(root)}
-    state = fold(load_events(run))
+    state = load_state(run)
     start, fin, jobs = state["start"] or {}, state["finish"], state["jobs"]
     run_start = start.get("ts", now)
     run_end = (fin or {}).get("ts")
@@ -1072,7 +1134,7 @@ def snapshot(root, now=None):
         for u in units:
             v = views[u["id"]]
             missing = [d for d in u.get("deps", []) if d not in passed]
-            unit_jobs = [j for j in jobs if base_unit(j["unit"]) == u["id"]]
+            unit_jobs = [j for j in jobs if in_unit(j, u["id"])]
             rows.append({
                 "fix_rounds": v["round"], "max_fix_rounds": limits["max_fix_rounds"],
                 "issues": v["issues"],
@@ -1084,7 +1146,7 @@ def snapshot(root, now=None):
             })
         waves.append({"wave": w, "status": status, "units": rows})
 
-    finals = [j for j in jobs if (j["unit"] or "").upper() == "FINAL" or j["role"] == "final-reviewer"]
+    finals = [j for j in jobs if is_final(j)]
     known = {u["id"] for u in state["units"]}
 
     def tally(js):
@@ -1105,7 +1167,7 @@ def snapshot(root, now=None):
         "final": dict(stage_view(finals[-1], now), label="final", attempts=len(finals),
                       max_attempts=limits["max_final_reviews"],
                       issues=review_issues([j for j in finals if j["status"] == "done"])) if finals else None,
-        "stray": sum(1 for j in jobs if base_unit(j["unit"]) not in known and j not in finals),
+        "stray": sum(1 for j in jobs if not any(in_unit(j, k) for k in known) and j not in finals),
         "running": tally([j for j in jobs if j["status"] == "running"]),
         "finished": tally([j for j in jobs if j["status"] == "done"]),
         "stats": {
@@ -1361,6 +1423,9 @@ def main(argv):
     cmd, rest = argv[0], argv[1:]
     if cmd == "start" and [a for a in rest if not a.startswith("--")]:
         cmd_start([a for a in rest if not a.startswith("--")][0], fresh="--fresh" in rest)
+    elif cmd == "refresh-report" and rest:
+        run_id = rest[rest.index("--run") + 1] if "--run" in rest else None
+        cmd_refresh_report([a for a in rest if not a.startswith("--") and a != run_id][0], run_id)
     elif cmd == "resume" and len(rest) == 1:
         cmd_resume(rest[0])
     elif cmd == "checkpoint" and len(rest) >= 2:

@@ -8,7 +8,7 @@ You're the implementer in a unit's **crew** (implementer, tester and unit review
 - Don't spawn other agents.
 - For a fix brief, address every finding listed. If you think a finding is wrong, say so and explain why rather than silently ignoring it.
 
-Report back with no more than this:
+Report back with no more than this, starting with the STATUS line exactly as shown, in plain text:
 
 ```
 STATUS: DONE | BLOCKED
