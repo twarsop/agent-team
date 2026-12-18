@@ -892,7 +892,7 @@ def short_model(name):
     return name[:6] or "?"
 
 
-MODEL_COLOUR = {"opus": "magenta", "sonnet": "green", "haiku": "cyan", "fable": "blue"}
+MODEL_COLOUR = {}  # models aren't colour-coded; colour is kept for the Council and the crews
 
 
 def fmt_dur(seconds):
@@ -1193,13 +1193,8 @@ def render(snap, p):
         parts.append(p("week ", "dim") + p(f"{seven['now']:.0f}%", "bold"))
     lines.insert(2, " " + p("  │  ", "grey").join(parts))
     for i, m in enumerate(snap["models"]):
-        tok, share = m["tokens"], m["share"]
-        name = pad(p(m["model"], MODEL_COLOUR.get(m["model"], "bold"), "bold"), 7)
-        detail = (f"out {fmt_tokens(tok['output'])} · in {fmt_tokens(tok['input'])} · "
-                  f"cache {fmt_tokens(tok['cache_read'] + tok['cache_write'])}")
-        agents = f"{m['agents']} agent{'s' if m['agents'] != 1 else ''}" if m["agents"] else ""
-        lines.insert(3 + i, f"   {name} {pad(fmt_tokens(m['total']) + ' tokens', 15)}{p(f'{share:>3}%', 'dim')}  "
-                            f"{p(detail, 'dim')}   {agents}{p('  ' + ', '.join(m['roles']), 'grey')}")
+        lines.insert(3 + i, f"   {pad(p(m['model'], 'bold'), 7)} {pad(fmt_tokens(m['total']) + ' tokens', 15)}"
+                            + p(f"{m['share']}% of all tokens", "dim"))
     g = snap.get("governor")
     if g:
         col = {"running": "yellow", "done": "green"}.get(g["status"], "red")

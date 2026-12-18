@@ -153,7 +153,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
 
-![The live board during a run: overview stats; token use per model; then the flow from the governor (Council, directing a crew in wave 2) through wave 1 (done) and wave 2 (U3 fixing an open blocker and major) to the final review (Council)](docs/images/board-with-governor.png)
+![The live board during a run: overview stats; token use per model; then the flow from the governor (Council, directing a crew in wave 2) through wave 1 (done) and wave 2 (U3 fixing an open blocker and major) to the final review (Council)](docs/images/board-plain-models.png)
 
 | Where you're running | Where the board appears |
 |---|---|
@@ -200,9 +200,9 @@ Across the top, an overview shows:
 - **Tokens** for the whole run, including the governor's own
 - **Session (5h)** and **Week**: how much of your plan's usage limits you've used, how much this run added, and when each limit resets, plus an estimated cost for the run
 
-Below that is a card for each model, showing its tokens (output, input, cache read and write), its share of the run, how many agents used it and for how long, and which roles ran on it. Each unit card shows its own token total, its fix round against the limit (for example `fix 1/3`), and its issues: the blockers and majors still open from its latest review, marked *fixing* while a fix is under way, or once it passes, how many it found and fixed and any minor notes. The final review shows the same, with its attempt count.
+Below that is a small card for each model, showing its tokens and its share of the run's total. Models aren't colour-coded: on the board, colour marks the Council, progress and results. The stored report keeps the full per-model breakdown. Each unit card shows its own token total, its fix round against the limit (for example `fix 1/3`), and its issues: the blockers and majors still open from its latest review, marked *fixing* while a fix is under way, or once it passes, how many it found and fixed and any minor notes. The final review shows the same, with its attempt count.
 
-For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. Models are colour-coded: purple for Opus, green for Sonnet.
+For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. 
 
 How it works:
 
