@@ -180,7 +180,7 @@ In the terminal (in tmux, or via `agent-team watch`) it looks like this:
  .agent-team/plans/2026-12-11-1030-password-reset.md · run 2026-12-12-191704 · 6m12 · running
 
  WAVE 1 ✖ needs fixes
-   U1   Reset token service        build ✔ sonnet 1m01      test ✔ sonnet 0m48       review PASS sonnet 0m39
+   U1   Reset token service        build ✔ sonnet 1m01      test ✔ sonnet 0m48       review ✔ sonnet 0m39  
    U2   Rate limiter for reset re… build ◐ sonnet 0m22      test ·                   review ·                 round 2
 
  WAVE 2 · waiting
@@ -204,7 +204,7 @@ Across the top, an overview shows:
 
 Below that is a small card for each model, showing its tokens and its share of the run's total. Models aren't colour-coded: on the board, colour marks the Council, progress and results. The stored report keeps the full per-model breakdown. Each unit card shows its own token total, its fix round against the limit (for example `fix 1/3`), and its issues: the blockers and majors still open from its latest review, marked *fixing* while a fix is under way, or once it passes, how many it found and fixed and any minor notes. The final review shows the same, with its attempt count.
 
-For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, each review's PASS or FAIL, and the fix round. 
+For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, a tick or cross for each stage, and the fix round. A unit passes (green border) when its build, test and review are all ticked, and a wave passes when all its units pass. 
 
 How it works:
 

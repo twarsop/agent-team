@@ -59,7 +59,7 @@ Keep notes short; they're for picking up after an interruption, not a log. The r
 Use the plan's units, waves, file ownership and dependencies exactly as written. Within each wave you decide how many agents run at once:
 
 - One implementer per unit, at most {{max_parallel}} running at once. Queue the rest.
-- One tester and one unit reviewer per unit. Never give a tester or unit reviewer several units at once: the board and the report record each unit's result from its own unit reviewer's verdict.
+- One tester and one unit reviewer per unit. Never give a tester or unit reviewer several units at once: the board and the report mark each unit's build, test and review with a tick or a cross, and a unit passes when all three are ticked.
 
 When you start, show the user the plan's Execution diagram and how many agents each wave will use, then carry on without waiting unless they asked to approve first.
 

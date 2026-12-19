@@ -126,8 +126,8 @@ class BoardTests(unittest.TestCase):
         self.agent("U1-r", "unit-reviewer", "U1", "VERDICT: PASS")
         self.agent("U2-r", "unit-reviewer", "U2", "VERDICT: FAIL\nFINDINGS:\n- [blocker] a.py:1: x\n- [major] b.py:2: y\n- [minor] c.py:3: z")
         out = self.board()
-        self.assertIn("review PASS sonnet", out)
-        self.assertIn("review FAIL", out)
+        self.assertIn("review ✔ sonnet", out)
+        self.assertIn("review ✖ sonnet", out)
         self.assertIn("needs fixes", out)
         self.assertIn("2 open (1 blocker, 1 major)", out)
         self.assertIn("issues 2 open · 3 found · 0 fix rounds", out)
@@ -166,7 +166,7 @@ class BoardTests(unittest.TestCase):
         self.assertIn("2 blocker/major found, none open · 1 minor note", out)
         self.assertIn("issues 0 open · 4 found · 1 fix round", out)
         self.assertIn("FINAL REVIEW", out)
-        self.assertIn("final PASS opus", out)
+        self.assertIn("final ✔ opus", out)
 
         r = subprocess.run([sys.executable, str(self.support("run_board.py")), "finish", "--status", "stopped"],
                            cwd=self.repo, env=self.env, capture_output=True, text=True)
@@ -199,7 +199,7 @@ class BoardTests(unittest.TestCase):
             snap = json.loads(urllib.request.urlopen(url + "/state.json", timeout=5).read())
             self.assertEqual(snap["title"], "Add password reset by email")
             units = {u["id"]: u for w in snap["waves"] for u in w["units"]}
-            self.assertEqual(units["U1"]["stages"][0]["state"], "done")
+            self.assertEqual(units["U1"]["stages"][0]["state"], "pass")
             self.assertEqual(units["U2"]["stages"][0]["state"], "running")
             self.assertEqual(units["U3"]["waiting_for"], ["U1", "U2"])
             self.assertEqual(snap["running"], {"sonnet": 1})
@@ -354,7 +354,7 @@ class BoardTests(unittest.TestCase):
             self.assertIn(heading, text)
         self.assertIn("| U1 Reset token service | 1 | failed | 0 | 1 major | 1 major |", text)
         self.assertIn("| U3 Reset endpoints | 2 | not started |", text)
-        self.assertIn("FAIL sonnet", text)
+        self.assertIn("✖ sonnet", text)
         # Refreshing the statistics replaces the section rather than adding a second one.
         board = runpy_board()
         again = board["with_run_stats"](text, board["snapshot"](board["repo_root"](str(self.repo))))

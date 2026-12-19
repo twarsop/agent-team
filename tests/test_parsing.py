@@ -99,11 +99,38 @@ class BoardTests(unittest.TestCase):
                        env=self.env, check=True, capture_output=True)
         # U1: bold verdict. U2 and U3 share one review that names both units.
         self.agent("b1", "implementer", "**Unit:** U1\nBuild", "**STATUS:** DONE")
+        self.agent("t1", "tester", "Unit: U1\nTest", "**RESULT:** PASS")
         self.agent("r1", "unit-reviewer", "Unit: U1\nReview", "**VERDICT:** PASS\n\nAll good.")
         self.agent("b2", "implementer", "Unit: U2\nBuild", "STATUS: DONE")
         self.agent("b3", "implementer", "Unit: U3\nBuild", "STATUS: DONE")
+        self.agent("t23", "tester", "Units: U2, U3\nTest both", "Result - pass")
         self.agent("r23", "unit-reviewer", "Units: U2, U3\nReview both", "Verdict — PASSED")
         self.assertEqual(self.statuses(self.snapshot()), {"U1": "passed", "U2": "passed", "U3": "passed"})
+
+    def test_unit_passes_when_every_stage_is_ticked(self):
+        """The screenshot case: a unit reviewer whose reply has no verdict line at all still
+        gets a tick, and a unit with build, test and review all ticked passes; a cross fails it."""
+        subprocess.run([sys.executable, str(self.A / "run_board.py"), "start", str(self.plan)], cwd=self.repo,
+                       env=self.env, check=True, capture_output=True)
+        self.agent("b1", "implementer", "Unit: U1\nBuild", "Done, the fixture is captured.")
+        self.agent("t1", "tester", "Unit: U1\nTest", "Tests run.")
+        self.agent("r1", "unit-reviewer", "Unit: U1\nReview", "Looks good to me, nothing to flag.")
+        self.agent("b2", "implementer", "Unit: U2\nBuild", "STATUS: DONE")
+        self.agent("t2", "tester", "Unit: U2\nTest", "RESULT: FAIL")
+        self.agent("r2", "unit-reviewer", "Unit: U2\nReview", "VERDICT: PASS")
+        snap = self.snapshot()
+        units = {u["id"]: u for w in snap["waves"] for u in w["units"]}
+        self.assertEqual([s["state"] for s in units["U1"]["stages"]], ["pass", "pass", "pass"])
+        self.assertEqual(units["U1"]["status"], "passed")
+        self.assertEqual([s["state"] for s in units["U2"]["stages"]], ["pass", "fail", "pass"])
+        self.assertEqual(units["U2"]["status"], "failed")
+        self.assertEqual(snap["waves"][0]["status"], "needs fixes")
+        self.agent("b2b", "implementer", "Unit: U2\nFix", "STATUS: DONE")
+        self.agent("t2b", "tester", "Unit: U2\nTest", "RESULT: PASS")
+        self.agent("r2b", "unit-reviewer", "Unit: U2\nReview", "VERDICT: PASS")
+        snap = self.snapshot()
+        self.assertEqual(self.statuses(snap)["U2"], "passed")
+        self.assertEqual(snap["waves"][0]["status"], "done")
 
     def test_repairs_old_records_from_transcripts(self):
         """A run recorded before the parser fix: no verdict and no unit in the events,
@@ -114,6 +141,7 @@ class BoardTests(unittest.TestCase):
         self.sub.mkdir(parents=True)
         events = []
         for tid, role, brief, reply in (("x1", "implementer", "Unit: U1\nBuild", "STATUS: DONE"),
+                                        ("x3", "tester", "Unit: U1\nTest", "All tests pass."),
                                         ("x2", "unit-reviewer", "**Unit:** U1\nReview", "**VERDICT:** PASS")):
             path = self.sub / f"agent-{tid}.jsonl"
             path.write_text(json.dumps({"type": "user", "message": {"role": "user", "content": brief}}) + "\n"

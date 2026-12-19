@@ -491,10 +491,8 @@ def _stage_text(st):
         return "—"
     if st["state"] == "running":
         mark = "running"
-    elif st.get("verdict") in ("PASS", "FAIL") and st["label"] in ("review", "final"):
-        mark = st["verdict"]
     elif st["state"] == "fail":
-        mark = "✖ " + (st.get("verdict") or "failed").lower()
+        mark = "✖"
     else:
         mark = "✔"
     return f"{mark} {st.get('model', '')} {fmt_dur(st['secs'])}".strip()
@@ -891,16 +889,19 @@ def unit_view(unit, jobs):
         stages[role] = cands[-1] if cands else None
     review = stages["unit-reviewer"]
     build = stages["implementer"]
+    # A unit passes when every stage (build, test, review) of its latest round is ticked:
+    # finished, and not FAIL or BLOCKED. A wave passes when all its units pass.
+    marks = {role: stage_mark(job) for role, job in stages.items()}
     if not mine:
         status = "waiting"
     elif any(j["status"] == "running" for j in mine):
         status = "running"
-    elif review and review["status"] == "done" and review["verdict"] == "PASS":
+    elif all(m == "tick" for m in marks.values()):
         status = "passed"
-    elif review and review["verdict"] == "FAIL":
-        status = "failed"
     elif build and build["verdict"] == "BLOCKED":
         status = "blocked"
+    elif "cross" in marks.values():
+        status = "failed"
     else:
         status = "in progress"
     reviews = [j for j in mine if j["role"] == "unit-reviewer" and j["status"] == "done"]
@@ -989,17 +990,20 @@ def pad(s, width):
 
 # ---------- snapshot (shared by the terminal and web boards) ----------
 
-def stage_view(job, now):
+def stage_mark(job):
+    """None (not started), "running", "cross" (FAIL or BLOCKED) or "tick" (finished otherwise)."""
     if not job:
-        return {"state": "none"}
+        return None
     if job["status"] == "running":
-        st = "running"
-    elif job["verdict"] in ("FAIL", "BLOCKED"):
-        st = "fail"
-    elif job["verdict"] == "PASS":
-        st = "pass"
-    else:
-        st = "done"
+        return "running"
+    return "cross" if job.get("verdict") in ("FAIL", "BLOCKED") else "tick"
+
+
+def stage_view(job, now):
+    mark = stage_mark(job)
+    if mark is None:
+        return {"state": "none"}
+    st = {"running": "running", "cross": "fail", "tick": "pass"}[mark]
     return {"state": st, "model": short_model(job.get("resolved") or job.get("model")),
             "secs": int(job_seconds(job, now)), "verdict": job["verdict"]}
 
@@ -1040,7 +1044,7 @@ def governor_view(state, views, finals, gov_tokens, now, run):
         activity, status = "reading the plan and briefing the first crews", "running"
     elif not pending_waves and not finals:
         activity, status = "preparing the final review", "running"
-    elif finals and finals[-1]["status"] == "done" and finals[-1]["verdict"] == "PASS":
+    elif finals and stage_mark(finals[-1]) == "tick":
         activity, status = "writing the report", "running"
     else:
         activity, status = "deciding the next step", "running"
@@ -1180,7 +1184,7 @@ def snapshot(root, now=None, run=None):
             "units_passed": len(passed),
             "waves_total": len(waves),
             "wave_now": next((w["wave"] for w in waves if w["status"] != "done"), None),
-            "final_passed": bool(finals) and finals[-1]["status"] == "done" and finals[-1]["verdict"] == "PASS",
+            "final_passed": bool(finals) and stage_mark(finals[-1]) == "tick",
             "agents_running": sum(1 for j in jobs if j["status"] == "running"),
             "agents_finished": sum(1 for j in jobs if j["status"] == "done"),
             "tokens": dict(totals, total=token_total(totals)),
@@ -1203,8 +1207,6 @@ def stage_cell(st, now, p):
     m = p(f"{model:<6}", MODEL_COLOUR.get(model, "bold"))
     sym = {"running": p(SPINNER[int(now * 4) % 4], "yellow", "bold"),
            "fail": p("✖", "red", "bold"), "pass": p("✔", "green"), "done": p("✔", "green")}[st["state"]]
-    if label in ("review", "final") and st["verdict"] in ("PASS", "FAIL") and st["state"] != "running":
-        sym = p(st["verdict"], "green" if st["verdict"] == "PASS" else "red", "bold")
     return pad(f"{label} {sym} {m} {p(fmt_dur(st['secs']), 'dim')}", 24)
 
 
