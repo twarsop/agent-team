@@ -158,6 +158,12 @@ class StatusLineTests(unittest.TestCase):
                                                   ("s2", "claude-sonnet-4-5", U, time.time())])
         snap = BOARD["snapshot"](BOARD["repo_root"](str(repo)))
         self.assertEqual(snap["waves"][0]["units"][0]["tokens"], 2 * 370)  # counted while still running
+        self.assertEqual(snap["waves"][0]["units"][0]["stages"][0]["model"], "sonnet 4.5")  # not the "sonnet" alias
+        # A second agent that hasn't replied yet doesn't add a stray "sonnet" row.
+        hook({"hook_event_name": "PreToolUse", "tool_name": "Agent", "tool_use_id": "t2", "agent_type": "governor",
+              "tool_input": {"subagent_type": "implementer", "prompt": "Unit: U2\n", "description": "U2"}})
+        snap = BOARD["snapshot"](BOARD["repo_root"](str(repo)))
+        self.assertEqual(sorted(m["model"] for m in snap["models"]), ["opus 4.5", "sonnet 4.5"])
         hook({"hook_event_name": "PostToolUse", "tool_name": "Agent", "tool_use_id": "t1", "agent_type": "governor",
               "tool_input": {"subagent_type": "implementer"},
               "tool_response": {"status": "completed", "agentId": "x1", "resolvedModel": "claude-sonnet-4-5",

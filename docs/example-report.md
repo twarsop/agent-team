@@ -2,7 +2,7 @@
 
 - Plan: [2026-12-11-1030-password-reset.md](../planner/2026-12-11-1030-password-reset.md)
 - Status: done
-- Finished: 2026-12-12 20:06
+- Finished: 2026-12-12 20:14
 
 ## Acceptance criteria
 | Criterion | Result | Evidence |
@@ -54,22 +54,22 @@ _Added by agent-team from the run's live board. Times are local._
 
 | Unit | Wave | Result | Fix rounds | Issues found | Open | Tokens | Build | Test | Review |
 |---|---|---|---|---|---|---|---|---|---|
-| U1 Reset token service | 1 | passed | 0 | 2 minor | none | 2.48M | ✔ sonnet 2m48 | ✔ sonnet 1m32 | PASS sonnet 1m03 |
-| U2 Rate limiter for reset requests | 1 | passed | 1 | 2 major, 2 minor | none | 3.66M | ✔ sonnet 1m44 | ✔ sonnet 0m58 | PASS sonnet 0m49 |
-| U3 Reset endpoints | 2 | passed | 1 | 1 blocker, 1 major, 3 minor | none | 4.99M | ✔ sonnet 2m00 | ✔ sonnet 1m10 | PASS sonnet 0m55 |
+| U1 Reset token service | 1 | passed | 0 | 2 minor | none | 2.48M | ✔ sonnet 5.6 2m48 | ✔ sonnet 5.6 1m32 | ✔ sonnet 5.6 1m03 |
+| U2 Rate limiter for reset requests | 1 | passed | 1 | 2 major, 2 minor | none | 3.66M | ✔ sonnet 5.6 1m44 | ✔ sonnet 5.6 0m58 | ✔ sonnet 5.6 0m49 |
+| U3 Reset endpoints | 2 | passed | 1 | 1 blocker, 1 major, 3 minor | none | 4.99M | ✔ sonnet 5.6 2m00 | ✔ sonnet 5.6 1m10 | ✔ sonnet 5.6 0m55 |
 
 ### Final review
 
 | Attempts | Result | Issues found | Open | Model and time |
 |---|---|---|---|---|
-| 1 of 2 | passed | 2 minor | none | PASS opus 4m00 |
+| 1 of 2 | passed | 2 minor | none | ✔ opus 5.6 4m00 |
 
 ### Models
 
 | Model | Tokens | Share | Output | Input | Cache read | Cache write | Agents | Agent time | Roles |
 |---|---|---|---|---|---|---|---|---|---|
-| opus | 2.21M | 17% | 53.2k | 1.6k | 1.95M | 202.6k | 1 | 4m00 | final-reviewer, governor |
-| sonnet | 11.13M | 83% | 339.5k | 8.2k | 9.87M | 910.0k | 15 | 26m23 | implementer, tester, unit-reviewer |
+| opus 5.6 | 2.21M | 17% | 53.2k | 1.6k | 1.95M | 202.6k | 1 | 4m00 | final-reviewer, governor |
+| sonnet 5.6 | 11.13M | 83% | 339.5k | 8.2k | 9.87M | 910.0k | 15 | 26m23 | implementer, tester, unit-reviewer |
 
 ### Plan usage
 

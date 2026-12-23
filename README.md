@@ -147,7 +147,7 @@ When the run ends, the governor's report appears in three places:
 
 If a report's statistics look wrong (for example, units that passed showing as not passed), recompute them from the run's records with `python3 ~/.agent-team/run_board.py refresh-report <report file>`. Add `--run <run id>` for a run other than the latest; run ids are the folder names in `.agent-team/runs/`.
 
-![A finished run on the live board: the overview stats stay at the top (31 minutes, 3 of 3 units, 13 issues found and none open, tokens and plan usage), with the final report below: acceptance criteria all met with evidence, what was done, manual checks and run statistics](docs/images/final-report.png)
+![A finished run on the live board: the overview stats stay at the top (31 minutes, 3 of 3 units, 13 issues found and none open, tokens and plan usage), with the final report below: acceptance criteria all met with evidence, what was done, manual checks and run statistics](docs/images/final-report-model-versions.png)
 
 Implementers run in separate git worktrees, so units in the same wave can't overwrite each other's files. The unit reviewers and the final reviewer are read-only, and no crew member can start other agents; both are enforced through each agent's tool list.
 
@@ -155,7 +155,7 @@ Implementers run in separate git worktrees, so units in the same wave can't over
 
 The board opens by itself as soon as the governor starts a run. There's nothing extra to run.
 
-![The live board during a run: overview stats; token use per model; then the flow from the governor (Council, directing a crew in wave 2) through wave 1 (done) and wave 2 (U3 fixing an open blocker and major) to the final review (Council)](docs/images/board-plain-models.png)
+![The live board during a run: overview stats; token use per model with its version (opus 5.6, sonnet 5.6); then the flow from the governor (Council, directing a crew in wave 2) through wave 1 (done) and wave 2 (U3 fixing an open blocker and major) to the final review (Council)](docs/images/board-model-versions.png)
 
 | Where you're running | Where the board appears |
 |---|---|
@@ -177,18 +177,24 @@ In the terminal (in tmux, or via `agent-team watch`) it looks like this:
 
 ```
  agent-team ▸ Add password reset by email
- .agent-team/plans/2026-12-11-1030-password-reset.md · run 2026-12-12-191704 · 6m12 · running
+ .agent-team/plans/2026-12-11-1030-password-reset.md · run 2026-12-12-1940 · 24m49 · running
+ time 24m49  │  units 2/3 passed  │  issues 2 open · 10 found · 2 fix rounds  │  agents 1 running · 12 done  │  tokens 11.88M  │  5h session 34% (+16% this run)  │  week 40%
+   opus 5.6    1.76M tokens   15% of all tokens
+   sonnet 5.6  10.12M tokens  85% of all tokens
 
- WAVE 1 ✖ needs fixes
-   U1   Reset token service        build ✔ sonnet 1m01      test ✔ sonnet 0m48       review ✔ sonnet 0m39  
-   U2   Rate limiter for reset re… build ◐ sonnet 0m22      test ·                   review ·                 round 2
+ GOVERNOR (Council)  ◐ directing 1 crew agent in wave 2 opus 5.6  13 briefs · 2 fix rounds · 1.76M tokens
+   last checkpoint: U3 fixing · 2m50 ago · round 1: revoke sessions on reset; equalise timing for unknown emails
 
- WAVE 2 · waiting
-   U3   Reset endpoints            waiting for U2
+ WAVE 1 · 2 crews ✔ done
+   U1   Reset token service        build ✔ sonnet 5.6 2m48      test ✔ sonnet 5.6 1m32       review ✔ sonnet 5.6 1m03      2 minor notes
+   U2   Rate limiter for reset re… build ✔ sonnet 5.6 1m44      test ✔ sonnet 5.6 0m58       review ✔ sonnet 5.6 0m49     fix 1/3  2 blocker/major found, none open · 1 minor note
 
- FINAL REVIEW · waiting
+ WAVE 2 · 1 crew ● in progress
+   U3   Reset endpoints            build ◐ sonnet 5.6 1m01      test ·                       review ·                     fix 1/3  2 open (1 blocker, 1 major) · fixing
 
- now 1 running: sonnet ×1    finished 5: sonnet ×5
+ FINAL REVIEW (Council) · waiting
+
+ now 1 running: sonnet 5.6 ×1    finished 12: sonnet 5.6 ×12
 ```
 
 The web board shows the same information as cards. The flow runs from the **governor**, through one column per wave with a card per unit, to the **final review**. The governor and final review are marked as the Council. The governor's card shows what it's doing right now (for example "directing 3 crew agents in wave 2" or "writing the report"), its model and time, the briefs and fix rounds it has directed, its own tokens, and its latest checkpoint. It always uses a dark theme, and stacks into a single column in a narrow pane.
@@ -204,7 +210,7 @@ Across the top, an overview shows:
 
 Below that is a small card for each model, showing its tokens and its share of the run's total. Models aren't colour-coded: on the board, colour marks the Council, progress and results. The stored report keeps the full per-model breakdown. Each unit card shows its own token total, its fix round against the limit (for example `fix 1/3`), and its issues: the blockers and majors still open from its latest review, marked *fixing* while a fix is under way, or once it passes, how many it found and fixed and any minor notes. The final review shows the same, with its attempt count.
 
-For each unit it shows which stage is running (build, test, review), the model each agent is actually running on, how long it's taken, a tick or cross for each stage, and the fix round. A unit passes (green border) when its build, test and review are all ticked, and a wave passes when all its units pass. 
+For each unit it shows which stage is running (build, test, review), the model and version each agent is actually running on (such as `opus 5.6`, read from the agent's own transcript rather than your config), how long it's taken, a tick or cross for each stage, and the fix round. A unit passes (green border) when its build, test and review are all ticked, and a wave passes when all its units pass. 
 
 How it works:
 

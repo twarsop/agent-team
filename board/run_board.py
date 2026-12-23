@@ -1133,6 +1133,11 @@ def snapshot(root, now=None, run=None):
                                     "tokens": zero_tokens()})
         row["roles"].add("governor")
         add_tokens(row["tokens"], counts)
+    # An agent that hasn't replied yet is only known by its alias ("sonnet"). Don't give that its own
+    # row when the same family's actual version is already listed; it moves there on its first reply.
+    versioned = {model_family(m) for m in models if " " in m}
+    models = {m: r for m, r in models.items()
+              if token_total(r["tokens"]) or " " in m or m not in versioned}
     totals = zero_tokens()
     for row in models.values():
         add_tokens(totals, row["tokens"])
