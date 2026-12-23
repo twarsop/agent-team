@@ -50,14 +50,14 @@ class TokenTests(unittest.TestCase):
         write_transcript(t, [("m1", "claude-opus-4-5", U, now - 100), ("m2", "claude-opus-4-5", U, now),
                              ("m3", "claude-sonnet-4-5", U, now), ("m4", "<synthetic>", U, now)])
         totals = BOARD["transcript_tokens"](str(t))
-        self.assertEqual(totals["opus"], {"input": 20, "output": 40, "cache_write": 80, "cache_read": 600})
-        self.assertEqual(totals["sonnet"]["output"], 20)
+        self.assertEqual(totals["opus 4.5"], {"input": 20, "output": 40, "cache_write": 80, "cache_read": 600})
+        self.assertEqual(totals["sonnet 4.5"]["output"], 20)
         self.assertNotIn("<synthe", "".join(totals))
         since = BOARD["transcript_tokens"](str(t), since=now - 50)
-        self.assertEqual(since["opus"]["output"], 20)  # m1 was before the run
+        self.assertEqual(since["opus 4.5"]["output"], 20)  # m1 was before the run
         # Incremental: new lines are picked up on the next read.
         write_transcript(t, [("m5", "claude-sonnet-4-5", U, now)])
-        self.assertEqual(BOARD["transcript_tokens"](str(t))["sonnet"]["output"], 40)
+        self.assertEqual(BOARD["transcript_tokens"](str(t))["sonnet 4.5"]["output"], 40)
         self.assertIsNone(BOARD["transcript_tokens"](str(self.tmp / "missing.jsonl")))
 
     def test_window_usage_across_reset(self):
@@ -173,9 +173,9 @@ class StatusLineTests(unittest.TestCase):
         finally:
             os.environ["HOME"] = env_home
         models = {m["model"]: m for m in snap["models"]}
-        self.assertEqual(models["sonnet"]["total"], 740)
-        self.assertEqual(models["opus"]["total"], 370)  # governor, only since the run started
-        self.assertIn("governor", models["opus"]["roles"])
+        self.assertEqual(models["sonnet 4.5"]["total"], 740)
+        self.assertEqual(models["opus 4.5"]["total"], 370)  # governor, only since the run started
+        self.assertIn("governor", models["opus 4.5"]["roles"])
         self.assertEqual(snap["stats"]["tokens"]["total"], 1110)
         self.assertTrue(snap["stats"]["tokens_exact"])
         self.assertEqual(snap["stats"]["plan"]["five_hour"]["delta"], 6.0)

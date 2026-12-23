@@ -48,6 +48,16 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(P["parse_units"]("no unit line", "U2 tester"), ["U2"])
 
 
+class ModelNameTests(unittest.TestCase):
+    def test_model_names_keep_their_version(self):
+        board = runpy.run_path(str(ROOT / "board" / "run_board.py"), run_name="not_main")
+        cases = {"claude-opus-5-6": "opus 5.6", "claude-opus-5-5": "opus 5.5",
+                 "claude-sonnet-4-5-20250929": "sonnet 4.5", "claude-3-5-haiku-20241022": "haiku 3.5",
+                 "claude-opus-5-6[1m]": "opus 5.6", "opus": "opus", "": "?"}
+        for name, expected in cases.items():
+            self.assertEqual(board["short_model"](name), expected, name)
+
+
 class BoardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = Path(tempfile.mkdtemp())

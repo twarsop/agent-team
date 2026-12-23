@@ -947,12 +947,32 @@ class Paint:
         return f"\x1b[{codes}m{text}\x1b[0m"
 
 
+FAMILIES = ("opus", "sonnet", "haiku", "fable", "mythos")
+
+
 def short_model(name):
-    name = (name or "").lower()
-    for m in ("opus", "sonnet", "haiku", "fable"):
-        if m in name:
-            return m
-    return name[:6] or "?"
+    """A model's display name with its version when known: 'claude-opus-5-6' -> 'opus 5.6',
+    'claude-sonnet-4-5-20250929' -> 'sonnet 4.5', 'claude-3-5-haiku-20241022' -> 'haiku 3.5'.
+    A bare alias such as 'opus' (before the agent has said which model it ran on) stays as it is."""
+    name = (name or "").lower().strip()
+    if name.startswith("<"):
+        return "?"
+    for fam in FAMILIES:
+        if fam not in name:
+            continue
+        parts = [x for x in re.split(r"[-_.\s@\[\]]+", name) if x and x != "claude"]
+        i = parts.index(fam) if fam in parts else -1
+        # A version is the short numbers after the family (new IDs) or before it (old IDs);
+        # long numbers are dates and are dropped.
+        after = [x for x in parts[i + 1:] if x.isdigit() and len(x) <= 2] if i >= 0 else []
+        before = [x for x in parts[:max(i, 0)] if x.isdigit() and len(x) <= 2]
+        ver = ".".join((after or before)[:2])
+        return f"{fam} {ver}" if ver else fam
+    return name[:12] or "?"
+
+
+def model_family(name):
+    return (name or "").split(" ")[0]
 
 
 MODEL_COLOUR = {}  # models aren't colour-coded; colour is kept for the Council and the crews
@@ -1004,7 +1024,7 @@ def stage_view(job, now):
     if mark is None:
         return {"state": "none"}
     st = {"running": "running", "cross": "fail", "tick": "pass"}[mark]
-    return {"state": st, "model": short_model(job.get("resolved") or job.get("model")),
+    return {"state": st, "model": job.get("seen") or short_model(job.get("resolved") or job.get("model")),
             "secs": int(job_seconds(job, now)), "verdict": job["verdict"]}
 
 
@@ -1092,7 +1112,10 @@ def snapshot(root, now=None, run=None):
         per_model, ok = job_tokens(j)
         exact = exact and ok
         j["tokens"] = token_total({k: sum(v[k] for v in per_model.values()) for k, _ in TOKEN_FIELDS}) if per_model else 0
-        planned = short_model(j.get("resolved") or j.get("model"))
+        # The model the agent actually ran on (from its transcript) when known, else what was asked for.
+        planned = (max(per_model, key=lambda m: token_total(per_model[m])) if per_model
+                   else short_model(j.get("resolved") or j.get("model")))
+        j["seen"] = planned
         for m in per_model or {planned: zero_tokens()}:
             row = models.setdefault(m, {"model": m, "roles": set(), "agents": 0, "running": 0, "secs": 0,
                                         "tokens": zero_tokens()})
@@ -1116,7 +1139,7 @@ def snapshot(root, now=None, run=None):
     grand = token_total(totals) or 1
     model_rows = []
     order = {"opus": 0, "sonnet": 1, "haiku": 2}
-    for row in sorted(models.values(), key=lambda r: (order.get(r["model"], 9), r["model"])):
+    for row in sorted(models.values(), key=lambda r: (order.get(model_family(r["model"]), 9), r["model"])):
         model_rows.append(dict(row, roles=sorted(row["roles"]), secs=int(row["secs"]),
                                total=token_total(row["tokens"]),
                                share=round(100 * token_total(row["tokens"]) / grand)))
@@ -1156,7 +1179,7 @@ def snapshot(root, now=None, run=None):
     def tally(js):
         counts = {}
         for j in js:
-            m = short_model(j.get("resolved") or j.get("model"))
+            m = j.get("seen") or short_model(j.get("resolved") or j.get("model"))
             counts[m] = counts.get(m, 0) + 1
         return dict(sorted(counts.items()))
 
@@ -1202,12 +1225,12 @@ def snapshot(root, now=None, run=None):
 def stage_cell(st, now, p):
     label = st["label"]
     if st["state"] == "none":
-        return pad(p(f"{label} ·", "grey"), 24)
+        return pad(p(f"{label} ·", "grey"), 28)
     model = st["model"]
-    m = p(f"{model:<6}", MODEL_COLOUR.get(model, "bold"))
+    m = p(f"{model:<10}", MODEL_COLOUR.get(model, "bold"))
     sym = {"running": p(SPINNER[int(now * 4) % 4], "yellow", "bold"),
            "fail": p("✖", "red", "bold"), "pass": p("✔", "green"), "done": p("✔", "green")}[st["state"]]
-    return pad(f"{label} {sym} {m} {p(fmt_dur(st['secs']), 'dim')}", 24)
+    return pad(f"{label} {sym} {m} {p(fmt_dur(st['secs']), 'dim')}", 28)
 
 
 def issue_text(issues, p):
@@ -1257,7 +1280,7 @@ def render(snap, p):
         parts.append(p("week ", "dim") + p(f"{seven['now']:.0f}%", "bold"))
     lines.insert(2, " " + p("  │  ", "grey").join(parts))
     for i, m in enumerate(snap["models"]):
-        lines.insert(3 + i, f"   {pad(p(m['model'], 'bold'), 7)} {pad(fmt_tokens(m['total']) + ' tokens', 15)}"
+        lines.insert(3 + i, f"   {pad(p(m['model'], 'bold'), 11)} {pad(fmt_tokens(m['total']) + ' tokens', 15)}"
                             + p(f"{m['share']}% of all tokens", "dim"))
     g = snap.get("governor")
     if g:
